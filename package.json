@@ -1,8 +1,20 @@
 {
+  "name": "langgraph-agent",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "debug": "node --inspect ./node_modules/.bin/tsx agent.mts",
+    "start": "npx tsx agent.mts"
+  },
   "dependencies": {
     "@langchain/community": "^0.3.57",
     "@langchain/core": "^0.3.78",
     "@langchain/langgraph": "^0.4.9",
-    "@langchain/openai": "^0.6.14"
+    "@langchain/openai": "^0.6.14",
+    "winston": "^3.18.3"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.3"
   }
 }
