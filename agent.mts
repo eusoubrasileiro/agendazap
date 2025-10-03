@@ -25,6 +25,8 @@ const logger = winston.createLogger({
 });
 
 // Tools the agent may call (remove Tavily for pure chat)
+// I had to create an account on Tavily to get an API key and free tier
+// other Search tools: SerpAPI, GoogleCustomSearch, BingSearch, DuckDuckGoSearc
 const agentTools = [new TavilySearchResults({ maxResults: 3 })];
 // Deterministic model config (temperature 0)
 const agentModel = new ChatOpenAI({ temperature: 0 });
