@@ -30,7 +30,9 @@ const logger = winston.createLogger({
 const agentTools = [new TavilySearchResults({ maxResults: 3 })];
 // Deterministic model config (temperature 0) with built-in retry
 const agentModel = new ChatOpenAI({ 
-  temperature: 0,
+  model: "gpt-5-nano",
+  // temperature not supported on gpt-5-nano
+  // temperature: 0, 
   maxRetries: 3,  // Built-in retry with exponential backoff
   timeout: 30000  // 30s timeout
 });
@@ -69,7 +71,8 @@ while (true) { // Loop until 'exit'
       input: input,
       thread_id: "42"
     });
-    console.log("Agent: Sorry, I'm having trouble right now. Please try again.");
+    console.log("Agent: Sorry, I'm having trouble right now. Please try again later.");
+    break; // Exit loop on persistent failure, 30 seconds is enough wait time 
   }
 }
 
