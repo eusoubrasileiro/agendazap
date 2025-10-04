@@ -11,6 +11,10 @@ To run rename .env.example to .env file and fill in your API keys. Then execute 
 npx tsx agent.mts
 ```
 
+#### Research on model costs
 
+**Why I dropped gpt-5-nano**: That's a very new model, and above all, it's a reasoning model. The input and output tokens are "suposely" the cheapest of all. BUT it always performs reasoning, that counts as output tokens. The reasoning is often an absurd amount of tokens.
+Despite the parameters to control verbosity and reasoning effort, the model ALWAYS generates lots of reasoning tokens. 
+Hence the cost of using gpt-5-nano is unpredictable and, on all tests, higher than using a more "expensive" model like gpt-4.1-nano or mini.
 
 
