@@ -92,27 +92,20 @@ try {
     }
     messages.push(new HumanMessage(input)); // Append user input
     try {
-      while (true){
-        // Invoke with tracing enabled
-        agentState = await agent.invoke(
-          { messages: messages.slice(context_window_length) }, // Send only the last N messages
-          { 
-            configurable: { thread_id: conversation_thread }
-            // callbacks: [tracer] // Enable execution tracing - if debugging
-          },
-        );        
-        // Extract reply 
-        last = agentState.messages[agentState.messages.length - 1];  
-        // check from metadata if status is completed otherwise retry
-        // this is documented 
-        if (last.response_metadata.status !== "completed"){ 
-          console.log("Retrying due to incomplete response...", last.response_metadata);
-          continue; // Retry logic here
-        }
-        break; // Exit retry loop on success
-      }
+      
+      // Invoke with tracing enabled
+      agentState = await agent.invoke(
+        { messages: messages.slice(context_window_length) }, // Send only the last N messages
+        { 
+          configurable: { thread_id: conversation_thread }
+          // callbacks: [tracer] // Enable execution tracing - if debugging
+        },
+      );        
+      // Extract reply 
+      last = agentState.messages[agentState.messages.length - 1];  
+      
       messages.push(last); // Append AI response            
-      console.log("Agent:", isAIMessage(last) ? last.text : "");
+      console.log("Agent:", isAIMessage(last) ? last.content : "");
       
     } catch (error) {
       logger.error(`Agent invocation failed after retries: ${error.message}`, { 
