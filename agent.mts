@@ -22,7 +22,7 @@ const logger = winston.createLogger({
   transports: [
     new winston.transports.Console(),
     new winston.transports.File({
-      filename: env.LOG_PATH || "agent-error.log",
+      filename: env.LOG_PATH ?? "agent-error.log",
       maxsize: 5 * 1024 * 1024, // 5MB per file
       maxFiles: 5,               // Keep up to 5 rotated files
       tailable: true,            // Rotate by appending .1, .2, etc.
@@ -36,16 +36,16 @@ const logger = winston.createLogger({
 const agentTools = [new TavilySearchResults({ maxResults: 3 })];
 
 let params = {
-  model: env.MODEL_NAME || "gpt-5-nano",
+  model: env.MODEL_NAME ?? "gpt-4.1-nano",
   outputVersion: "responses/v1",          // keep output consistent accross different models  
-  maxRetries: parseInt(env.MAX_RETRIES) || 3,  // Built-in retry with exponential backoff
+  maxRetries: parseInt(env.MAX_RETRIES ?? "3"),  // Built-in retry with exponential backoff
   timeout: 30000,  // 30s timeout
-  maxOutputTokens: parseInt(env.MAX_COMPLETION_TOKENS),  // hardCap - limit output tokens (so only for controling halucinations) or unexpected long outputs
-  temperature : parseFloat(env.MODEL_TEMPERATURE) || 0.0
+  maxOutputTokens: parseInt(env.MAX_OUTPUT_TOKENS ?? "1024"),  // hardCap - limit output tokens (so only for controling halucinations) or unexpected long outputs
+  temperature : parseFloat(env.MODEL_TEMPERATURE ?? "0.0")
 };
 
 // specific adjustments for gpt-5-nano
-if (env.MODEL_NAME == "gpt-5-nano"){
+if ((env.MODEL_NAME ?? "gpt-5-nano") == "gpt-5-nano"){
   // gpt-5-nano doesnt support temperature parameter
   delete params.temperature;  
   params = { 
@@ -55,7 +55,7 @@ if (env.MODEL_NAME == "gpt-5-nano"){
     //reasoning: { effort: "minimal" },
   }
 }
-const context_window_length = -parseInt(env.CONTEXT_WINDOW_LENGTH) || -10;
+const context_window_length = -parseInt(env.CONTEXT_WINDOW_LENGTH ?? "10");
 // Model with built-in retry and token usage tracking
 const agentModel = new ChatOpenAI(params);
 
@@ -121,8 +121,8 @@ try {
   // Only show summary if there are messages 
   if (messages.length > 0 ) {
     showSummaryAndCosts(messages, {
-      MODEL_COST_INPUT_1M_TOKENS: parseFloat(env.MODEL_COST_INPUT_1M_TOKENS) || 0.05,
-      MODEL_COST_OUTPUT_1M_TOKENS: parseFloat(env.MODEL_COST_OUTPUT_1M_TOKENS) || 0.40,
+      MODEL_COST_INPUT_1M_TOKENS: parseFloat(env.MODEL_COST_INPUT_1M_TOKENS ?? "0.05"),
+      MODEL_COST_OUTPUT_1M_TOKENS: parseFloat(env.MODEL_COST_OUTPUT_1M_TOKENS ?? "0.40"),
     });
   }
 }
