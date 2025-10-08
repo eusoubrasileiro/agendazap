@@ -2,19 +2,18 @@
 import dotenv from "dotenv"; // Load API keys from .env (OPENAI_API_KEY, TAVILY_API_KEY)
 dotenv.config();              // Single call at startup
 const env = process.env;  // Simplified access to env variables
+
+import { createReactAgent } from "@langchain/langgraph/prebuilt";               // Prebuilt agent constructor
+import { MemorySaver } from "@langchain/langgraph";                             // Conversation checkpoint store
+import { ChatPromptTemplate, MessagesPlaceholder } from "@langchain/core/prompts";
+import { HumanMessage } from "@langchain/core/messages";                        // Standard message class
+import { BaseMessage } from "@langchain/core/messages";
+import { isAIMessage } from "@langchain/core/messages";                          // Type guard for AI messages  
 import { TavilySearchResults } from "@langchain/community/tools/tavily_search"; // Optional search tool
 import { ChatOpenAI } from "@langchain/openai";                                 // LLM wrapper
-import { MemorySaver } from "@langchain/langgraph";                             // Conversation checkpoint store
-import { HumanMessage } from "@langchain/core/messages";                        // Standard message class
-import { createReactAgent } from "@langchain/langgraph/prebuilt";               // Prebuilt agent constructor
-import { ConsoleCallbackHandler } from "@langchain/core/tracers/console"; 
-import { isAIMessage } from "@langchain/core/messages";                          // Type guard for AI messages  
 import { showSummaryAndCosts } from "./token-costs";
 import readline from "readline";
 import winston from "winston";
-
-
-
 
 // Minimal logging (errors only) - inspired on N8N
 const logger = winston.createLogger({
@@ -40,38 +39,49 @@ let params = {
   outputVersion: "responses/v1",          // keep output consistent accross different models  
   maxRetries: parseInt(env.MAX_RETRIES ?? "3"),  // Built-in retry with exponential backoff
   timeout: 30000,  // 30s timeout
-  maxOutputTokens: parseInt(env.MAX_OUTPUT_TOKENS ?? "1024"),  // hardCap - limit output tokens (so only for controling halucinations) or unexpected long outputs
+  // hardCap - limit output tokens (so only for controling halucinations) or unexpected long outputs
+  maxOutputTokens: parseInt(env.MAX_OUTPUT_TOKENS ?? "1024"),  
   temperature : parseFloat(env.MODEL_TEMPERATURE ?? "0.0")
 };
 
-// specific adjustments for gpt-5-nano
-if ((env.MODEL_NAME ?? "gpt-5-nano") == "gpt-5-nano"){
-  // gpt-5-nano doesnt support temperature parameter
-  delete params.temperature;  
-  params = { 
-    ...params,
-    useResponsesApi: true,
-    text: { verbosity: "low" }
-    //reasoning: { effort: "minimal" },
-  }
-}
 const context_window_length = -parseInt(env.CONTEXT_WINDOW_LENGTH ?? "10");
+
+
 // Model with built-in retry and token usage tracking
 const agentModel = new ChatOpenAI(params);
 
-// Execution tracer (like n8n logs) - shows all LLM calls, tool calls, etc.
-// but its very, very noisy (verbose)
-// const tracer = new ConsoleCallbackHandler();
+// ---------- fixed system prompt (keep this text stable for prompt caching) ----------
+// cached tokens are activated automatically for prompts bigger than 1024 tokens (OpenAI)
+const SYSTEM_PROMPT = `you are a helpful AI assistant that helps people find information.`
+
+// Standard, cache-friendly prompt template: system first, then chat history.
+const prompt = ChatPromptTemplate.fromMessages([
+  ["system", SYSTEM_PROMPT],
+  new MessagesPlaceholder("messages"),
+]);
+
+
+// last-N windowing, non-destructive
+const preModelHook = (state: { messages: BaseMessage[] }) => {
+  const msgs = state.messages ?? [];
+  const N = context_window_length ?? 10; // all if 0
+  let start = Math.max(0, msgs.length - N);
+  while (start < msgs.length && msgs[start]._getType() !== "human") start++;
+  return { llm_input_messages: msgs.slice(start) }; // model sees only this window
+};
 
 // Persist Graph States across invokes (set to null for stateless runs)
 // Don't need the agent to remember internal decisions, tool outputs, or resume exactly where it left off across process restarts or multiple callers
 // Used by very complex or long graphs, to reuse tool outputs, or pick up exactly where it left off
 // I only care about the conversation history (solved by messages array below)
-// const agentCheckpointer = null; // MemorySaver();
+// But this supports postgresql or redis built-in so I need this
+const agentCheckpointer = new MemorySaver();
 const agent = createReactAgent({
   llm: agentModel,
-  tools: agentTools
-//   checkpointSaver: agentCheckpointer,
+  tools: agentTools,
+  prompt: prompt,
+  preModelHook: preModelHook,  
+  checkpointSaver: agentCheckpointer,
 });
 
 const conversation_thread = "42"; // Arbitrary ID to identify this conversation thread
@@ -79,9 +89,7 @@ const conversation_thread = "42"; // Arbitrary ID to identify this conversation 
 // Simple stdin/stdout REPL
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 
-let messages = []; // Accumulated HumanMessages (acts as short-term memory)
 let agentState; // Will hold final graph state
-let last; // Will hold last message from agent
 
 try {
   while (true) { // Loop until 'exit'
@@ -90,21 +98,15 @@ try {
       rl.close();
       break;
     }
-    messages.push(new HumanMessage(input)); // Append user input
-    try {
-      
-      // Invoke with tracing enabled
+    try {      
       agentState = await agent.invoke(
-        { messages: messages.slice(context_window_length) }, // Send only the last N messages
+        { messages: new HumanMessage(input) }, // Append user input
         { 
           configurable: { thread_id: conversation_thread }
-          // callbacks: [tracer] // Enable execution tracing - if debugging
         },
       );        
       // Extract reply 
-      last = agentState.messages[agentState.messages.length - 1];  
-      
-      messages.push(last); // Append AI response            
+      let last = agentState.messages[agentState.messages.length - 1];  
       console.log("Agent:", isAIMessage(last) ? last.content : "");
       
     } catch (error) {
@@ -118,11 +120,12 @@ try {
     }
   }
 } finally {
-  // Only show summary if there are messages 
-  if (messages.length > 0 ) {
-    showSummaryAndCosts(messages, {
-      MODEL_COST_INPUT_1M_TOKENS: parseFloat(env.MODEL_COST_INPUT_1M_TOKENS ?? "0.05"),
+  // Only show summary if there are messages ... here are all messages even the filtered ones 
+  if (agentState) {
+    showSummaryAndCosts(agentState.messages, {
+      MODEL_COST_INPUT_1M_TOKENS: parseFloat(env.MODEL_COST_INPUT_1M_TOKENS ?? "0.10"),
       MODEL_COST_OUTPUT_1M_TOKENS: parseFloat(env.MODEL_COST_OUTPUT_1M_TOKENS ?? "0.40"),
+      MODEL_COST_INPUT_CACHED_1M_TOKENS: parseFloat(env.MODEL_COST_INPUT_CACHED_1M_TOKENS ?? "0.025"),
     });
   }
 }
