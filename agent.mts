@@ -4,7 +4,7 @@ dotenv.config();              // Single call at startup
 const env = process.env;  // Simplified access to env variables
 
 import { createReactAgent } from "@langchain/langgraph/prebuilt";               // Prebuilt agent constructor
-import { MemorySaver } from "@langchain/langgraph";                             // Conversation checkpoint store
+import { PostgresSaver } from "@langchain/langgraph-checkpoint-postgres";
 import { ChatPromptTemplate, MessagesPlaceholder } from "@langchain/core/prompts";
 import { HumanMessage } from "@langchain/core/messages";                        // Standard message class
 import { BaseMessage } from "@langchain/core/messages";
@@ -15,7 +15,7 @@ import { showSummaryAndCosts } from "./token-costs";
 import readline from "readline";
 import winston from "winston";
 
-// Minimal logging (errors only) - inspired on N8N
+// Minimal logging (errors only) - inspired on N8N codebase
 const logger = winston.createLogger({
   level: "error",
   transports: [
@@ -75,7 +75,9 @@ const preModelHook = (state: { messages: BaseMessage[] }) => {
 // Used by very complex or long graphs, to reuse tool outputs, or pick up exactly where it left off
 // I only care about the conversation history (solved by messages array below)
 // But this supports postgresql or redis built-in so I need this
-const agentCheckpointer = new MemorySaver();
+const agentCheckpointer = await PostgresSaver.fromConnString(process.env.DATABASE_URL);
+await agentCheckpointer.setup();  // <-- creates tables if missing
+
 const agent = createReactAgent({
   llm: agentModel,
   tools: agentTools,
