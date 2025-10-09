@@ -75,10 +75,11 @@ const preModelHook = (state: { messages: BaseMessage[] }) => {
 // Used by very complex or long graphs, to reuse tool outputs, or pick up exactly where it left off
 // I only care about the conversation history (solved by messages array below)
 // But this supports postgresql or redis built-in so I need this
-const agentCheckpointer = await PostgresSaver.fromConnString(process.env.DATABASE_URL);
+const agentCheckpointer = await PostgresSaver.fromConnString(process.env.DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/langgraph");
 await agentCheckpointer.setup();  // <-- creates tables if missing
 
-const agent = createReactAgent({
+
+export const agent = createReactAgent({
   llm: agentModel,
   tools: agentTools,
   prompt: prompt,
