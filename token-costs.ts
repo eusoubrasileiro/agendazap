@@ -1,21 +1,13 @@
 import { AIMessage, BaseMessage } from "@langchain/core/messages";
 
-
-
-// Type for a message with optional usage_metadata
-export interface UsageMetadata {
-  input_tokens?: number;
-  output_tokens?: number;
-}
-
-export interface CostEnv {
-  MODEL_COST_INPUT_1M_TOKENS: number;
-  MODEL_COST_OUTPUT_1M_TOKENS: number;
-  MODEL_COST_INPUT_CACHED_1M_TOKENS: number;
+export interface TokenCosts {
+  modelCostInput1M: number;
+  modelCostOutput1M: number;
+  modelCostInputCached1M: number;
 }
 
 // Function to show summary and costs for an array of messages
-export function showSummaryAndCosts(messages: BaseMessage [], env: CostEnv): void {
+export function showSummaryAndCosts(messages: BaseMessage [], env: TokenCosts): void {
   console.log("\n=== Token Cost Execution Summary ===");
   let inputTokens = 0;
   let outputTokens = 0;
@@ -37,10 +29,10 @@ export function showSummaryAndCosts(messages: BaseMessage [], env: CostEnv): voi
   console.log(`Total tokens: ${inputTokens + outputTokens}`);
 
   // Cost calculation for gpt-5-nano (or any model, values from env)
-  const inputCost = ((inputTokens - cachedInputTokens) / 1000000) * env.MODEL_COST_INPUT_1M_TOKENS;
-  const outputCost = (outputTokens / 1000000) * env.MODEL_COST_OUTPUT_1M_TOKENS;
+  const inputCost = ((inputTokens - cachedInputTokens) / 1000000) * env.modelCostInput1M;
+  const outputCost = (outputTokens / 1000000) * env.modelCostOutput1M;
   // cached input tokens might be zero
-  const cachedInputCost = (cachedInputTokens > 0) ? ((cachedInputTokens / 1000000)) * env.MODEL_COST_INPUT_CACHED_1M_TOKENS : 0;
+  const cachedInputCost = (cachedInputTokens > 0) ? ((cachedInputTokens / 1000000)) * env.modelCostInputCached1M : 0;
 
   const totalCost = inputCost + outputCost + cachedInputCost;
 
