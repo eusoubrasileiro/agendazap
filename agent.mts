@@ -91,7 +91,7 @@ async function consoleREPL({prompt, thread_id}: {prompt: string, thread_id: stri
         logger.error(`Agent invocation failed after retries: ${error.message}`, { 
           error: error.stack,
           input: input,
-          thread_id: tennant_thread_id
+          thread_id: thread_id
         });
         console.log("Agent: Sorry, I'm having trouble right now. Please try again later.");      
         break; // Exit loop on persistent failure, 30 seconds is enough wait time 
@@ -105,10 +105,10 @@ async function consoleREPL({prompt, thread_id}: {prompt: string, thread_id: stri
   }
 }
 
-// to fetch from database from tenant settings
-let prompt = 'You are a helpful assistant.'; 
-// Arbitrary ID to identify this conversation thread generate per tenant - agent id
-let tennant_thread_id = "42"; 
+// // to fetch from database from tenant settings
+// let prompt = 'You are a helpful assistant.'; 
+// // Arbitrary ID to identify this conversation thread generate per tenant - agent id
+// let tennant_thread_id = "42"; 
 
-// Start the REPL with default prompt and thread_id
-await consoleREPL({prompt: prompt, thread_id: tennant_thread_id});
+// // Start the REPL with default prompt and thread_id
+// await consoleREPL({prompt: prompt, thread_id: tennant_thread_id});
