@@ -5,12 +5,14 @@ import { HumanMessage, isAIMessage } from "@langchain/core/messages";
 
 // In-memory storage for agent configurations
 // Key: thread_id (${client_id}-${agent_id})
-// Value: { systemPrompt, client_id, agent_id, business_type, services }
+// Value: { systemPrompt, client_id, agent_id, business_type, business_name, business_hours, services }
 const agentConfigs = new Map<string, {
   systemPrompt: string;
   client_id: string;
   agent_id: string;
   business_type: string;
+  business_name: string;
+  business_hours: string[];
   services: string[];
 }>();
 
@@ -21,7 +23,7 @@ app.use(express.json());
 // Route 1: Register Agent Configuration
 app.post("/api/agent/register", async (req, res) => {
   try {
-	const { client_id, agent_id, business_type, services } = req.body;
+	let { client_id, agent_id, business_type, business_name, business_hours, services } = req.body;
 
 	// Validation
 	if (!client_id || typeof client_id !== "string" || client_id.trim() === "") {
@@ -32,6 +34,19 @@ app.post("/api/agent/register", async (req, res) => {
 	}
 	if (!business_type || typeof business_type !== "string" || business_type.trim() === "") {
 	  return res.status(400).json({ error: "business_type is required" });
+	}
+	if (!business_name || typeof business_name !== "string" || business_name.trim() === "") {
+	  return res.status(400).json({ error: "business_name is required" });
+	}
+	// Set default business_hours if not provided
+	if (!business_hours) {
+	  business_hours = ['segunda à sexta feira das 9:00 às 18:00'];
+	}
+	if (!Array.isArray(business_hours)) {
+	  return res.status(400).json({ error: "business_hours must be an array" });
+	}
+	if (business_hours.length === 0) {
+	  return res.status(400).json({ error: "business_hours must contain at least one entry" });
 	}
 	if (!services) {
 	  return res.status(400).json({ error: "services is required" });
@@ -46,23 +61,19 @@ app.post("/api/agent/register", async (req, res) => {
 	// Generate thread_id
 	const thread_id = `${client_id}-${agent_id}`;
 
-	// Check if already exists
-	if (agentConfigs.has(thread_id)) {
-	  return res.status(409).json({
-		error: "Agent configuration already exists for this client_id/agent_id combination"
-	  });
-	}
-
 	// Generate system prompt
 	const services_joined = services.join(", ");
-	const systemPrompt = `You are a helpful assistant for a ${business_type}. You offer the following services: ${services_joined}. Help customers with inquiries about these services.`;
+	const business_hours_joined = business_hours.join(", ");
+	const systemPrompt = `You are a helpful assistant for ${business_name}, a ${business_type}. You offer the following services: ${services_joined}. Business hours: ${business_hours_joined}. Help customers with inquiries about these services.`;
 
-	// Store configuration
+	// Store configuration - to replace with postgres in future
 	agentConfigs.set(thread_id, {
 	  systemPrompt,
 	  client_id,
 	  agent_id,
 	  business_type,
+	  business_name,
+	  business_hours,
 	  services
 	});
 
