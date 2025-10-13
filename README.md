@@ -1,11 +1,26 @@
 #### LangGraph Agent (Tiny - Web Search)
 
-A simple LangGraph agent that can perform web searches using the TavilySearchResults tool. It uses a deterministic model configuration (temperature 0) for consistent responses.
+A multi-tenant LangGraph agent server with RESTful API for managing conversational AI agents. The server supports agent configuration and stateful conversations with persistent thread management.
 
+**Features:**
+- **Agent Registration**: Create customized agents with business-specific context (name, type, services, hours)
+- **Thread-based Conversations**: Maintains conversation history per client-agent pair using thread IDs
+- **In-memory Configuration Store**: Fast agent configuration lookup (future: PostgreSQL migration planned)
+- **Template Based System Prompt**: Dynamically creates system prompts based on business parameters
 
-**Note:** To use the TavilySearchResults tool, you need to sign up for a free account on [Tavily](https://tavily.com/) and obtain an API key. Other search tools available include SerpAPI, GoogleCustomSearch, BingSearch, and DuckDuckGoSearch.
+**API Endpoints:**
+- `POST /api/agent/register` - Register a new agent configuration with business details
+- `POST /api/agent/chat` - Send messages to configured agents and receive AI responses
 
-To run rename .env.example to .env file and fill in your API keys. Then execute the script with Node.js:
+Implementation in `server.ts` using Express.js and LangGraph. 
+
+Run the server with:
+
+```bash
+npx tsx server.ts
+```
+
+A basic REPL for testing purposes is provided in `agent.mts`, but before must uncomment the last lines then run with:
 
 ```bash
 npx tsx agent.mts

@@ -105,6 +105,7 @@ async function consoleREPL({prompt, thread_id}: {prompt: string, thread_id: stri
   }
 }
 
+// Uncomment below to run as standalone script
 // // to fetch from database from tenant settings
 // let prompt = 'You are a helpful assistant.'; 
 // // Arbitrary ID to identify this conversation thread generate per tenant - agent id
