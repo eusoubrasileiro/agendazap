@@ -1,4 +1,5 @@
 import express from "express";
+import cors from "cors";
 import { agent } from "./agent.mts";
 import { logger } from "./logger";
 import { HumanMessage, isAIMessage } from "@langchain/core/messages";
@@ -18,6 +19,13 @@ const agentConfigs = new Map<string, {
 
 // Initialize Express app
 const app = express();
+
+// CORS configuration for frontend
+app.use(cors({
+  origin: process.env.FRONTEND_URL || 'http://localhost:8080',
+  credentials: true,
+}));
+
 app.use(express.json());
 
 // Route 1: Register Agent Configuration
