@@ -1,160 +1,139 @@
-import express from "express";
-import cors from "cors";
-import { agent } from "./agent.mts";
-import { logger } from "./logger";
-import { HumanMessage, isAIMessage } from "@langchain/core/messages";
+import type { Express } from "express";
+import { HumanMessage, AIMessage } from "@langchain/core/messages";
 
-// In-memory storage for agent configurations
-// Key: thread_id (${client_id}-${agent_id})
-// Value: { systemPrompt, client_id, agent_id, business_type, business_name, business_hours, services }
-const agentConfigs = new Map<string, {
-  systemPrompt: string;
-  client_id: string;
-  agent_id: string;
-  business_type: string;
-  business_name: string;
-  business_hours: string[];
-  services: string[];
-}>();
+import { agent } from "@langchain/agent";
+import { logger } from "logger";
+import type { AgentConfig } from "main";
 
-// Initialize Express app
-const app = express();
+export function registerAgentRoutes(
+  app: Express,
+  agentConfigs: Map<string, AgentConfig>
+) {
+  // Route 1: Register Agent Configuration
+  app.post("/api/agent/register", async (req, res) => {
+    try {
+      let {
+        client_id,
+        agent_id,
+        business_type,
+        business_name,
+        business_hours,
+        services,
+      } = req.body;
 
-// CORS configuration for frontend
-app.use(cors({
-  origin: process.env.FRONTEND_URL || 'http://localhost:8080',
-  credentials: true,
-}));
+      // Validation
+      if (!client_id || typeof client_id !== "string" || client_id.trim() === "") {
+        return res.status(400).json({ error: "client_id is required" });
+      }
+      if (!agent_id || typeof agent_id !== "string" || agent_id.trim() === "") {
+        return res.status(400).json({ error: "agent_id is required" });
+      }
+      if (!business_type || typeof business_type !== "string" || business_type.trim() === "") {
+        return res.status(400).json({ error: "business_type is required" });
+      }
+      if (!business_name || typeof business_name !== "string" || business_name.trim() === "") {
+        return res.status(400).json({ error: "business_name is required" });
+      }
+      // Set default business_hours if not provided
+      if (!business_hours) {
+        business_hours = ["segunda à sexta feira das 9:00 às 18:00"];
+      }
+      if (!Array.isArray(business_hours)) {
+        return res.status(400).json({ error: "business_hours must be an array" });
+      }
+      if (business_hours.length === 0) {
+        return res.status(400).json({ error: "business_hours must contain at least one entry" });
+      }
+      if (!services) {
+        return res.status(400).json({ error: "services is required" });
+      }
+      if (!Array.isArray(services)) {
+        return res.status(400).json({ error: "services must be an array" });
+      }
+      if (services.length === 0) {
+        return res.status(400).json({ error: "services must contain at least one service" });
+      }
 
-app.use(express.json());
+      // Generate thread_id
+      const thread_id = `${client_id}-${agent_id}`;
 
-// Route 1: Register Agent Configuration
-app.post("/api/agent/register", async (req, res) => {
-  try {
-	let { client_id, agent_id, business_type, business_name, business_hours, services } = req.body;
+      // Generate system prompt
+      const services_joined = services.join(", ");
+      const business_hours_joined = business_hours.join(", ");
+      const systemPrompt = `You are a helpful assistant for ${business_name}, a ${business_type}. You offer the following services: ${services_joined}. Business hours: ${business_hours_joined}. Help customers with inquiries about these services.`;
 
-	// Validation
-	if (!client_id || typeof client_id !== "string" || client_id.trim() === "") {
-	  return res.status(400).json({ error: "client_id is required" });
-	}
-	if (!agent_id || typeof agent_id !== "string" || agent_id.trim() === "") {
-	  return res.status(400).json({ error: "agent_id is required" });
-	}
-	if (!business_type || typeof business_type !== "string" || business_type.trim() === "") {
-	  return res.status(400).json({ error: "business_type is required" });
-	}
-	if (!business_name || typeof business_name !== "string" || business_name.trim() === "") {
-	  return res.status(400).json({ error: "business_name is required" });
-	}
-	// Set default business_hours if not provided
-	if (!business_hours) {
-	  business_hours = ['segunda à sexta feira das 9:00 às 18:00'];
-	}
-	if (!Array.isArray(business_hours)) {
-	  return res.status(400).json({ error: "business_hours must be an array" });
-	}
-	if (business_hours.length === 0) {
-	  return res.status(400).json({ error: "business_hours must contain at least one entry" });
-	}
-	if (!services) {
-	  return res.status(400).json({ error: "services is required" });
-	}
-	if (!Array.isArray(services)) {
-	  return res.status(400).json({ error: "services must be an array" });
-	}
-	if (services.length === 0) {
-	  return res.status(400).json({ error: "services must contain at least one service" });
-	}
+      // Store configuration - to replace with postgres in future
+      agentConfigs.set(thread_id, {
+        systemPrompt,
+        client_id,
+        agent_id,
+        business_type,
+        business_name,
+        business_hours,
+        services,
+      });
 
-	// Generate thread_id
-	const thread_id = `${client_id}-${agent_id}`;
+      res.status(201).json({
+        success: true,
+        thread_id,
+        message: "Agent configuration created successfully",
+      });
+    } catch (error: any) {
+      logger.error(`Failed to register agent: ${error.message}`, { error: error.stack });
+      res.status(500).json({
+        error: "Internal server error",
+        details: error.message,
+      });
+    }
+  });
 
-	// Generate system prompt
-	const services_joined = services.join(", ");
-	const business_hours_joined = business_hours.join(", ");
-	const systemPrompt = `You are a helpful assistant for ${business_name}, a ${business_type}. You offer the following services: ${services_joined}. Business hours: ${business_hours_joined}. Help customers with inquiries about these services.`;
+  // Route 2: Chat with Agent
+  app.post("/api/agent/chat", async (req, res) => {
+    try {
+      const { thread_id, message } = req.body;
 
-	// Store configuration - to replace with postgres in future
-	agentConfigs.set(thread_id, {
-	  systemPrompt,
-	  client_id,
-	  agent_id,
-	  business_type,
-	  business_name,
-	  business_hours,
-	  services
-	});
+      // Validation
+      if (!thread_id || typeof thread_id !== "string" || thread_id.trim() === "") {
+        return res.status(400).json({ error: "thread_id is required" });
+      }
+      if (!message || typeof message !== "string" || message.trim() === "") {
+        return res.status(400).json({ error: "message is required" });
+      }
+      // Look up agent configuration
+      const config = agentConfigs.get(thread_id);
+      if (!config) {
+        return res.status(404).json({
+          error: "Agent configuration not found. Register agent first using /api/agent/register",
+        });
+      }
+      // const { client_id, agent_id } = config;
 
-	res.status(201).json({
-	  success: true,
-	  thread_id,
-	  message: "Agent configuration created successfully"
-	});
-
-  } catch (error: any) {
-	logger.error(`Failed to register agent: ${error.message}`, { error: error.stack });
-	res.status(500).json({
-	  error: "Internal server error",
-	  details: error.message
-	});
-  }
-});
-
-// Route 2: Chat with Agent
-app.post("/api/agent/chat", async (req, res) => {
-  try {
-	const { thread_id, message } = req.body;
-
-	// Validation
-	if (!thread_id || typeof thread_id !== "string" || thread_id.trim() === "") {
-	  return res.status(400).json({ error: "thread_id is required" });
-	}
-	if (!message || typeof message !== "string" || message.trim() === "") {
-	  return res.status(400).json({ error: "message is required" });
-	}
-	// Look up agent configuration
-	const config = agentConfigs.get(thread_id);
-	if (!config) {
-	  return res.status(404).json({
-		error: "Agent configuration not found. Register agent first using /api/agent/register"
-	  });
-	}
-	// Invoke agent
-	const agentState = await agent.invoke(
-	  {
-		messages: [new HumanMessage(message)],
-		systemPrompt: config.systemPrompt
-	  },
-	  {
-		configurable: { thread_id: thread_id }
-	  }
-	);
-	// Extract last message content
-	const lastMessage = agentState.messages[agentState.messages.length - 1];
-	const responseContent = isAIMessage(lastMessage) ? lastMessage.content : "";
-	// Return response
-	res.status(200).json({
-	  success: true,
-	  thread_id,
-	  response: responseContent
-	});
-
-  } catch (error: any) {
-	logger.error(`Failed to process message: ${error.message}`, {
-	  error: error.stack,
-	  thread_id: req.body.thread_id
-	});
-	res.status(500).json({
-	  error: "Failed to process message",
-	  details: error.message
-	});
-  }
-});
-
-// Start server
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`Express server running on port ${PORT}`);
-  console.log(`Register agent: POST http://localhost:${PORT}/api/agent/register`);
-  console.log(`Chat with agent: POST http://localhost:${PORT}/api/agent/chat`);
-});
+      // Invoke agent
+      const agentState = await agent.invoke(
+        { messages: [new HumanMessage(message)] },
+        { 
+          context : { systemPrompt: config.systemPrompt},        
+          configurable: { thread_id },
+        },
+      );
+      // Extract last message content
+      const lastMessage = agentState.messages[agentState.messages.length - 1];
+      const responseContent = AIMessage.isInstance(lastMessage) ? lastMessage.content : "";
+      // Return response
+      res.status(200).json({
+        success: true,
+        thread_id,
+        response: responseContent,
+      });
+    } catch (error: any) {
+      logger.error(`Failed to process message: ${error.message}`, {
+        error: error.stack,
+        thread_id: req.body.thread_id,
+      });
+      res.status(500).json({
+        error: "Failed to process message",
+        details: error.message,
+      });
+    }
+  });
+}

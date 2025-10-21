@@ -1,8 +1,7 @@
 import dotenv from "dotenv"; // Load API keys from .env (OPENAI_API_KEY, TAVILY_API_KEY)
-import { ChatOpenAIFields } from "@langchain/openai";     
 //import { PostgresSaver } from "@langchain-langgraph/postgres-saver";
+import { logger }  from "logger";
 import { MemorySaver } from "@langchain/langgraph";
-//import { TavilySearchResults } from "@langchain/community/tools/tavily_search"; // Optional search tool
 
 
 // loads .env file contents into process.env
@@ -12,15 +11,16 @@ const env = process.env;
 
 
 // Extended ChatOpenAI parameters interface
-interface ChatOpenAIParams extends ChatOpenAIFields {
+interface ChatOpenAIParams {
+    useResponseApi: boolean; // whether to use the new response API    
     model: string;
-    outputVersion: string;    
     temperature: number;
     maxRetries: number;    
     timeout: number;  
     // hardCap - limit output tokens (for controlling hallucinations or unexpected long outputs)
-    maxOutputTokens: number;
+    maxTokens: number;
 }
+
 
 export interface TokenCosts {
   modelCostInput1M: number;
@@ -33,19 +33,12 @@ interface AppConfig {
     modelParams: ChatOpenAIParams;  
     // token related costs per 1M tokens
     modelCosts: TokenCosts;
-    // tools to be used by the agent    
-    agentTools: any[];
     // memory and state persistence across invocations
     agentCheckpointer: any;
     // last-N windowing for context (0=all)
     contextWindowLength: number;
 }
 
-// Tools the agent may call (remove Tavily for pure chat)
-// I had to create an account on Tavily to get an API key and free tier
-// other Search tools: SerpAPI, GoogleCustomSearch, BingSearch, DuckDuckGoSearc
-// const agentTools = [new TavilySearchResults({ maxResults: 3 })];
-const agentTools: any[] = [];
 
 // Persist states/messages across invokes
 // const agentCheckpointer = await PostgresSaver.fromConnString(process.env.DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/langgraph");
@@ -55,11 +48,11 @@ const agentCheckpointer = new MemorySaver();
 // Application configuration from environment variables with defaults
 export const config: AppConfig = {
     modelParams: {
+        useResponseApi: true,
         model: env.MODEL_NAME ?? "gpt-4.1-nano",
-        outputVersion: env.OUTPUT_VERSION ?? "responses/v1", // keep output consistent accross different models
         maxRetries: parseInt(env.MAX_RETRIES ?? "3"),
         timeout: 30000, // 30s timeout
-        maxOutputTokens: parseInt(env.MAX_OUTPUT_TOKENS ?? "1024"),
+        maxTokens: parseInt(env.MAX_OUTPUT_TOKENS ?? "1024"),
         temperature: parseFloat(env.MODEL_TEMPERATURE ?? "0.0"), // deterministic
     },
     modelCosts: { // default for gpt-4.1-nano
@@ -68,8 +61,21 @@ export const config: AppConfig = {
         modelCostInputCached1M: parseFloat(env.MODEL_COST_INPUT_CACHED_1M ?? "0.025"), 
     },
     contextWindowLength: parseInt(env.CONTEXT_WINDOW_LENGTH ?? "10"), // last-N messages, 0=all
-    agentTools: agentTools, // no extra tools by default
     agentCheckpointer: agentCheckpointer
 };
 
+const configForLog = {
+    ...config,
+    agentCheckpointer: config.agentCheckpointer?.constructor?.name ?? "unknown"
+};
 
+logger.info("Startup configuration", {
+    environment: {
+        OPENAI_API_KEY: env.OPENAI_API_KEY ? "set" : "NOT SET",
+        GOOGLE_REDIRECT_URI: env.GOOGLE_REDIRECT_URI || "NOT SET",
+        GOOGLE_CLIENT_ID: env.GOOGLE_CLIENT_ID ? "set" : "NOT SET",
+        GOOGLE_CLIENT_SECRET: env.GOOGLE_CLIENT_SECRET ? "set" : "NOT SET",
+        FRONT_END_URL: env.FRONTEND_URL || "NOT SET"
+    },
+    config: configForLog,
+});
