@@ -132,34 +132,17 @@ export function registerGoogleOAuthRoutes(app: Express): void {
       // Set the credentials on the OAuth2 client
       // should serialize it for persistent use?
       oauth2Client.setCredentials(mergedTokens);
-
       logger.info(`Google account connected for user ${userId}`);
+    
+      // report sucess on res
+      res.status(200).json({ success: true, message: "Google account connected successfully" });
 
-      const redirectUrl = new URL("/onboarding", getFrontendBaseUrl());
-      redirectUrl.searchParams.set("google", "success");
-      redirectUrl.searchParams.set("userId", userId);
-      if (mergedTokens.scope) {
-        redirectUrl.searchParams.set("scopes", mergedTokens.scope);
-      }
-
-      res.redirect(redirectUrl.toString());
     } catch (error) {
       logger.error(`Google OAuth callback failed: ${(error as Error).message}`, {
         error,
         userId,
       });
-
-      try {
-        const redirectUrl = new URL("/onboarding", getFrontendBaseUrl());
-        redirectUrl.searchParams.set("google", "error");
-        redirectUrl.searchParams.set(
-          "message",
-          (error as Error).message || "Failed to complete Google OAuth flow",
-        );
-        res.redirect(redirectUrl.toString());
-      } catch {
-        res.status(500).json({ error: "Failed to complete Google OAuth flow" });
-      }
+        res.status(500).json({ error: "Google OAuth callback error" });    
     }
   });
 }
