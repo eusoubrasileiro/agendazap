@@ -33,6 +33,14 @@ app.use(cors({
 
 app.use(express.json());
 
+// Simple root/health endpoint so tunnels and monitors have something to hit
+app.get("/", (_req, res) => {
+  res.status(200).json({
+    status: "ok",
+    message: "LangGraph agent backend running",
+  });
+});
+
 // Register routes
 registerAgentRoutes(app, agentConfigs);
 registerGoogleOAuthRoutes(app);

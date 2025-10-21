@@ -1,6 +1,6 @@
-# LangGraph Agent – Calendar Harness
+# LangGraph Agent - Calendar Harness
 
-This repo is a stripped-down playground for the SaaS AI Agent Calendar project. It bundles a minimal Express backend, a LangGraph-powered assistant, and the Google Calendar OAuth flow so we can debug everything locally before wiring the full-stack app. The Node.js REPL client (instead of a browser UI) is intentionall for fast testing and Cloudflare on `your-domain.example` is only needed to validate the OAuth redirect.
+This repo is a stripped-down playground for the SaaS AI Agent Calendar project. It bundles a minimal Express backend, a LangGraph-powered assistant, and the Google Calendar OAuth flow so we can debug everything locally before wiring the full-stack app. The Node.js REPL client replaces the browser UI so we can iterate quickly; Cloudflare on `your-domain.example` is only needed when you want to validate the hosted OAuth redirect.
 
 ## Architecture
 
@@ -14,8 +14,10 @@ This repo is a stripped-down playground for the SaaS AI Agent Calendar project. 
   Starts the consent flow, exchanges codes for tokens, and keeps them in-memory (per user) while we iterate.
 - **Logging** (`src/logger.ts`)  
   Winston logger streaming to stdout and `agent-error.log`.
+- **Client REPL** (`src/cli/client.ts`)  
+  Terminal interface that registers agents, chats, and boots the Google OAuth flow without a browser.
 
-There is no bundled frontend; the “client” is a Node REPL runner we can iterate on terminal. That will eventually live alongside this backend so we can add unit/perf tests against a realistic stack.
+There is no bundled frontend; the CLI is the only “client” while we build automated and manual tests against the backend.
 
 ## Prerequisites
 
@@ -31,7 +33,7 @@ There is no bundled frontend; the “client” is a Node REPL runner we can iter
 2. Populate the following keys:  
    - `OPENAI_API_KEY`, `MODEL_NAME`, temperature, token caps as needed.  
    - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`. Use the production-ready domain (`https://your-domain.example/api/google/callback`) so Google recognises the request.  
-   - `BASE_URL` should match whatever domain Cloudflare exposes (default is the same `your-domain.example`). 
+   - `BASE_URL` should match whatever domain Cloudflare exposes (default is the same `your-domain.example`). Comment it out to fall back to `http://localhost`.
 
 The startup log will summarise which values are present so you can confirm everything is wired before hitting the endpoints.
 
@@ -44,9 +46,12 @@ npm run dev         # hot-reload backend via tsx watch
 
 Alternative scripts:
 
-- `npm start` – one-off run (tsx without watch).
-- `npm run debug` – same as `npm run dev` but starts with the Node inspector for VS Code breakpoints.
+- `npm start` - one-off run (tsx without watch).
+- `npm run debug` - same as `npm run dev` but starts with the Node inspector for VS Code breakpoints.
+- `npm run client` - launch the CLI against the running backend.
+- `npm run client:watch` - hot-reload the CLI.
 - VS Code launch: `LangGraph Agent (tsx direct bin)` reads `.env` automatically.
+- VS Code compound: `Debug Server + Client` starts both the API and CLI under the debugger.
 
 The server listens on `BACKEND_PORT` (defaults to `3000`) and logs helpful endpoint URLs at startup.
 
@@ -54,7 +59,7 @@ The server listens on `BACKEND_PORT` (defaults to `3000`) and logs helpful endpo
 
 We skip Caddy for this mini setup—Cloudflared forwards traffic straight to the Express server.
 
-1. Update your Cloudflare tunnel so the hostname `your-domain.example` points to `http://localhost:3000`. Example snippet:
+1. Update your Cloudflare tunnel so the hostname `your-domain.example` points to `http://localhost:3000`. NOTE: can't use another subdomain level otherwise cloudflare free won't generate a certificate for it (like `your-domain.example` won't work). Example snippet:
 
    ```yaml
    ingress:
@@ -65,6 +70,7 @@ We skip Caddy for this mini setup—Cloudflared forwards traffic straight to the
 
 2. Run the tunnel: `cloudflared tunnel run <TUNNEL_NAME>`.
 3. Keep `npm run dev` running so requests hitting the public hostname reach the local API.
+4. In another terminal, run `npm run client` (or the combined VS Code debug compound) and use the commands below.
 
 
 ## API Walkthrough
@@ -99,16 +105,24 @@ The route retrieves the stored prompt, invokes the LangGraph agent, and returns 
 
 ### Google OAuth
 
-1. Frontend (here our REPL) hits `/api/google/connect?userId=<tenant-user>`.
-2. The app redirects to Google’s consent screen using the credentials from `.env`.
-3. Google calls back to `/api/google/callback`. Tokens are merged into the in-memory store and responds with a success message.
+1. In the client REPL, run `connect <userId>` (defaults to `demo-user`). The CLI prints the Google consent URL.
+2. Paste that URL in a browser. Google uses the credentials from `.env` and returns to `https://your-domain.example/api/google/callback`.
+3. The backend exchanges the code, stores tokens in-memory, and redirects to `/onboarding` on the configured frontend/base URL (or returns JSON if the redirect fails).
 
 Token persistence is intentionally ephemeral here; swap the map for Redis/Postgres when we move this code back into the full SaaS project.
 
+## CLI Workflow
+
+- `register` - prompts for the agent metadata, calls `/api/agent/register`, and stores the `thread_id`.
+- `chat [message]` - sends a message to `/api/agent/chat` using the active thread.
+- `connect [userId]` - prints the Google consent URL so you can approve the integration manually.
+- `thread [id]` / `user [id]` - override the thread or user identifiers when you want to reuse existing data.
+- `status` - quick summary of the current configuration.
+
 ## Roadmap & Testing Hooks
 
-- Build the Node REPL client that will drive the OAuth/authenticated flows without a browser.
 - Add unit/integration tests around `registerAgentRoutes` and `registerGoogleOAuthRoutes` to ensure config validation stays tight.
 - Reintroduce calendar tool bindings inside `src/langchain/agent.ts` once Google Calendar helpers are finalised.
+- Add smoke tests that run the CLI in CI against mocked HTTP responses.
 
 This harness keeps the feedback loop tight so we can validate OAuth, LangGraph behaviour, and Cloudflare routing before promoting changes to the main `saas-ai-agent-calendar` repository.
