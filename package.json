@@ -3,19 +3,22 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "debug": "node --inspect ./node_modules/.bin/tsx agent.mts",
-    "start": "npx tsx server.ts",
-    "dev": "npx tsx server.ts"
+    "build": "tsc -p tsconfig.json",
+    "start": "tsx src/main.ts",
+    "dev": "tsx watch src/main.ts",
+    "debug": "node --inspect ../node_modules/tsx/dist/cli.mjs watch src/main.ts"
   },
   "dependencies": {
-    "@langchain/community": "^0.3.57",
-    "@langchain/core": "^0.3.78",
-    "@langchain/langgraph": "^0.4.9",
+    "@langchain/core": "^1.0.1",
+    "@langchain/langgraph": "^1.0.0",
     "@langchain/langgraph-checkpoint-postgres": "^0.1.2",
-    "@langchain/openai": "^0.6.14",
+    "@langchain/openai": "^1.0.0",
+    "dotenv": "^17.2.3",
+    "langchain": "^1.0.1",
+    "winston": "^3.18.3",
+    "googleapis": "^140.0.0",
     "cors": "^2.8.5",
-    "express": "^4.18.2",
-    "winston": "^3.18.3"
+    "express": "^4.18.2"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
