@@ -145,4 +145,37 @@ export function registerGoogleOAuthRoutes(app: Express): void {
         res.status(500).json({ error: "Google OAuth callback error" });    
     }
   });
+
+  /**
+   * Step 3: Lists calendars on the user's calendar list.
+   * Requires that the user has already completed the OAuth flow.
+   */
+  app.get("/api/google/calendar", async (req, res) =>  {
+    const userId = req.query.userId as string;
+    if (!userId) {
+      return res.status(400).json({ error: "Missing userId parameter" });
+    }
+
+    type CalendarLite = { id: string; name: string; primary?: boolean };
+    const out: CalendarLite[] = [];
+    let pageToken: string | undefined;
+
+    const calendar = getGoogleCalendarClient(userId);
+
+    const { data } = await calendar.calendarList.list({
+      maxResults: 20,
+    } satisfies calendar_v3.Params$Resource$Calendarlist$List);
+
+    for (const it of data.items ?? []) {
+      if (!it?.id) continue;
+      out.push({
+        id: it.id,
+        name: it.summary ?? "",
+        primary: it.primary ?? undefined,
+      });
+    }
+
+    res.status(200).json(out);
+  });
+
 }

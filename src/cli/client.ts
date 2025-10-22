@@ -1,6 +1,6 @@
 import "dotenv/config";
 
-import { prompt } from "enquirer";
+import prompts, { type PromptObject } from "prompts";
 
 interface RegisterPayload {
   client_id: string;
@@ -18,6 +18,12 @@ interface RegisterResponse {
 interface ChatResponse {
   response: string;
   thread_id: string;
+}
+
+interface CalendarSummary {
+  id: string;
+  name: string;
+  primary?: boolean;
 }
 
 const API_BASE_URL =
@@ -44,6 +50,23 @@ const parseList = (value: string) =>
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean);
+
+const ask = async <T extends Record<string, unknown>>(
+  question: PromptObject | PromptObject[]
+): Promise<T | null> => {
+  const response = await prompts(question, {
+    onCancel: () => {
+      console.log("\nCancelled.\n");
+      return true;
+    },
+  });
+
+  if (!response || Object.keys(response).length === 0) {
+    return null;
+  }
+
+  return response as T;
+};
 
 const buildUrl = (path: string) => new URL(path, API_BASE_URL).toString();
 
@@ -72,6 +95,18 @@ const postJson = async <T>(path: string, body: unknown): Promise<T> => {
   return (await response.json()) as T;
 };
 
+const getJson = async <T>(path: string): Promise<T> => {
+  const response = await fetch(buildUrl(path));
+
+  if (!response.ok) {
+    throw new Error(
+      `Request failed (${response.status}): ${await readBody(response)}`
+    );
+  }
+
+  return (await response.json()) as T;
+};
+
 const ensureThreadId = () => {
   if (!state.threadId) {
     throw new Error('thread_id not set. Run "Register agent" or "Set thread_id".');
@@ -89,7 +124,7 @@ const showStatus = () => {
 };
 
 const registerAgent = async () => {
-  const answers = await prompt<{
+  const answers = await ask<{
     client_id: string;
     agent_id: string;
     business_type: string;
@@ -98,42 +133,44 @@ const registerAgent = async () => {
     services: string;
   }>([
     {
-      type: "input",
+      type: "text",
       name: "client_id",
       message: "Client ID",
       initial: defaults.client_id,
     },
     {
-      type: "input",
+      type: "text",
       name: "agent_id",
       message: "Agent ID",
       initial: defaults.agent_id,
     },
     {
-      type: "input",
+      type: "text",
       name: "business_type",
       message: "Business type",
       initial: defaults.business_type,
     },
     {
-      type: "input",
+      type: "text",
       name: "business_name",
       message: "Business name",
       initial: defaults.business_name,
     },
     {
-      type: "input",
+      type: "text",
       name: "business_hours",
       message: "Business hours (comma separated)",
       initial: defaults.business_hours,
     },
     {
-      type: "input",
+      type: "text",
       name: "services",
       message: "Services (comma separated)",
       initial: defaults.services,
     },
   ]);
+
+  if (!answers) return;
 
   const payload: RegisterPayload = {
     client_id: answers.client_id,
@@ -156,11 +193,17 @@ const registerAgent = async () => {
 const chatWithAgent = async () => {
   const threadId = ensureThreadId();
 
-  const { message } = await prompt<{ message: string }>({
-    type: "input",
+  const result = await ask<{ message: string }>({
+    type: "text",
     name: "message",
     message: "Message",
   });
+
+  if (!result) {
+    return;
+  }
+
+  const { message } = result;
 
   if (!message || !message.trim()) {
     console.log("\nNo message sent.\n");
@@ -176,14 +219,16 @@ const chatWithAgent = async () => {
 };
 
 const startGoogleOAuth = async () => {
-  const { userId } = await prompt<{ userId: string }>({
-    type: "input",
+  const result = await ask<{ userId: string }>({
+    type: "text",
     name: "userId",
     message: "Google user ID",
     initial: state.userId,
   });
 
-  state.userId = userId.trim() || state.userId;
+  if (!result) return;
+
+  state.userId = result.userId.trim() || state.userId;
 
   const url = new URL("/api/google/connect", API_BASE_URL);
   url.searchParams.set("userId", state.userId);
@@ -212,27 +257,68 @@ const startGoogleOAuth = async () => {
 };
 
 const setThreadId = async () => {
-  const { threadId } = await prompt<{ threadId: string }>({
-    type: "input",
+  const result = await ask<{ threadId: string }>({
+    type: "text",
     name: "threadId",
     message: "Set thread_id",
     initial: state.threadId ?? "",
   });
 
-  state.threadId = threadId.trim() || state.threadId;
+  if (!result) return;
+
+  state.threadId = result.threadId.trim() || state.threadId;
   console.log(`\nthread_id is now ${state.threadId ?? "(not set)"}\n`);
 };
 
 const setUserId = async () => {
-  const { userId } = await prompt<{ userId: string }>({
-    type: "input",
+  const result = await ask<{ userId: string }>({
+    type: "text",
     name: "userId",
     message: "Set userId",
     initial: state.userId,
   });
 
-  state.userId = userId.trim() || state.userId;
+  if (!result) return;
+
+  state.userId = result.userId.trim() || state.userId;
   console.log(`\nuserId is now ${state.userId}\n`);
+};
+
+const listCalendars = async () => {
+  const result = await ask<{ userId: string }>({
+    type: "text",
+    name: "userId",
+    message: "Google user ID",
+    initial: state.userId,
+  });
+
+  if (!result) return;
+
+  state.userId = result.userId.trim() || state.userId;
+
+  if (!state.userId) {
+    console.log("\nNo userId set. Use the OAuth flow first.\n");
+    return;
+  }
+
+  const query = new URLSearchParams({ userId: state.userId });
+  const calendars = await getJson<CalendarSummary[]>(
+    `/api/google/calendar?${query.toString()}`
+  );
+
+  if (!calendars.length) {
+    console.log("\nNo calendars returned for this user.\n");
+    return;
+  }
+
+  console.log("\nCalendars");
+  console.log("---------");
+  calendars.forEach((calendar, index) => {
+    const flags = calendar.primary ? " (primary)" : "";
+    console.log(`${index + 1}. ${calendar.name || "(unnamed)"}${flags}`);
+    console.log(`    id: ${calendar.id}`);
+  });
+  console.log("");
 };
 
 const main = async () => {
@@ -240,13 +326,24 @@ const main = async () => {
   console.log("--------------------");
   console.log(`API base URL: ${API_BASE_URL}\n`);
 
+  type ActionKey =
+    | "register"
+    | "chat"
+    | "connect"
+    | "calendars"
+    | "thread"
+    | "user"
+    | "status"
+    | "exit";
+
   const actions: Record<
-    string,
+    ActionKey,
     () => Promise<void> | void
   > = {
     register: registerAgent,
     chat: chatWithAgent,
     connect: startGoogleOAuth,
+    calendars: listCalendars,
     thread: setThreadId,
     user: setUserId,
     status: showStatus,
@@ -257,20 +354,28 @@ const main = async () => {
   };
 
   while (true) {
-    const { action } = await prompt<{ action: keyof typeof actions }>({
+    const selection = await ask<{ action: ActionKey }>({
       type: "select",
       name: "action",
       message: "What do you want to do?",
       choices: [
-        { name: "register", message: "Register agent" },
-        { name: "chat", message: "Chat with agent" },
-        { name: "connect", message: "Start Google OAuth" },
-        { name: "thread", message: "Set thread_id" },
-        { name: "user", message: "Set userId" },
-        { name: "status", message: "Show status" },
-        { name: "exit", message: "Exit" },
+        { title: "Register agent", value: "register" },
+        { title: "Chat with agent", value: "chat" },
+        { title: "Start Google OAuth", value: "connect" },
+        { title: "List Google calendars", value: "calendars" },
+        { title: "Set thread_id", value: "thread" },
+        { title: "Set userId", value: "user" },
+        { title: "Show status", value: "status" },
+        { title: "Exit", value: "exit" },
       ],
     });
+
+    if (!selection) {
+      console.log("\nNo action selected. Exiting.\n");
+      break;
+    }
+
+    const action = selection.action;
 
     try {
       await actions[action]();
