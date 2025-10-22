@@ -116,7 +116,7 @@ Token persistence is intentionally ephemeral here; swap the map for Redis/Postgr
 - `register` - prompts for the agent metadata, calls `/api/agent/register`, and stores the `thread_id`.
 - `chat [message]` - sends a message to `/api/agent/chat` using the active thread.
 - `connect [userId]` - prints the Google consent URL so you can approve the integration manually.
-- `calendars` - fetches the list of calendars for the current userId once OAuth is complete.
+- `calendar` - fetches the list of calendars for the current userId and stores the selection for later tool calls.
 - `thread [id]` / `user [id]` - override the thread or user identifiers when you want to reuse existing data.
 - `status` - quick summary of the current configuration.
 

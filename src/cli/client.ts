@@ -40,9 +40,14 @@ const defaults = {
   userId: process.env.DEFAULT_USER_ID ?? "demo-user",
 };
 
-const state: { threadId: string | null; userId: string } = {
+const state: {
+  threadId: string | null;
+  userId: string;
+  calendar: CalendarSummary | null;
+} = {
   threadId: null,
   userId: defaults.userId,
+  calendar: null,
 };
 
 const parseList = (value: string) =>
@@ -120,6 +125,15 @@ const showStatus = () => {
   console.log(`API base URL: ${API_BASE_URL}`);
   console.log(`thread_id   : ${state.threadId ?? "(not set)"}`);
   console.log(`userId      : ${state.userId}`);
+  console.log(
+    `calendar   : ${
+      state.calendar
+        ? `${state.calendar.name || state.calendar.id}${
+            state.calendar.primary ? " (primary)" : ""
+          }`
+        : "(not selected)"
+    }`
+  );
   console.log("");
 };
 
@@ -284,7 +298,7 @@ const setUserId = async () => {
   console.log(`\nuserId is now ${state.userId}\n`);
 };
 
-const listCalendars = async () => {
+const selectCalendar = async () => {
   const result = await ask<{ userId: string }>({
     type: "text",
     name: "userId",
@@ -311,14 +325,36 @@ const listCalendars = async () => {
     return;
   }
 
-  console.log("\nCalendars");
-  console.log("---------");
-  calendars.forEach((calendar, index) => {
-    const flags = calendar.primary ? " (primary)" : "";
-    console.log(`${index + 1}. ${calendar.name || "(unnamed)"}${flags}`);
-    console.log(`    id: ${calendar.id}`);
+  const selection = await ask<{ calendarId: string }>({
+    type: "select",
+    name: "calendarId",
+    message: "Select calendar",
+    choices: calendars.map((calendar) => ({
+      title: `${calendar.name || calendar.id}${
+        calendar.primary ? " (primary)" : ""
+      }`,
+      value: calendar.id,
+    })),
   });
-  console.log("");
+
+  if (!selection) {
+    console.log("\nCalendar selection cancelled.\n");
+    return;
+  }
+
+  const chosen = calendars.find((calendar) => calendar.id === selection.calendarId);
+  if (!chosen) {
+    console.log("\nSelected calendar not found.\n");
+    return;
+  }
+
+  state.calendar = chosen;
+
+  console.log(
+    `\nCalendar selected: ${chosen.name || chosen.id}${
+      chosen.primary ? " (primary)" : ""
+    }\n`
+  );
 };
 
 const main = async () => {
@@ -330,7 +366,7 @@ const main = async () => {
     | "register"
     | "chat"
     | "connect"
-    | "calendars"
+    | "calendar"
     | "thread"
     | "user"
     | "status"
@@ -343,7 +379,7 @@ const main = async () => {
     register: registerAgent,
     chat: chatWithAgent,
     connect: startGoogleOAuth,
-    calendars: listCalendars,
+    calendar: selectCalendar,
     thread: setThreadId,
     user: setUserId,
     status: showStatus,
@@ -362,7 +398,7 @@ const main = async () => {
         { title: "Register agent", value: "register" },
         { title: "Chat with agent", value: "chat" },
         { title: "Start Google OAuth", value: "connect" },
-        { title: "List Google calendars", value: "calendars" },
+        { title: "Select Google calendar", value: "calendar" },
         { title: "Set thread_id", value: "thread" },
         { title: "Set userId", value: "user" },
         { title: "Show status", value: "status" },
