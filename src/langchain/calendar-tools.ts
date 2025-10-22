@@ -17,10 +17,11 @@ const parseIsoLikeString = (input: string): string => {
   return parsed.toISOString();
 };
 
-const isoDateTimeString = () =>
+const isoDateTimeString = (description: string) =>
   z
     .string()
     .min(1, "Datetime cannot be empty")
+    .describe(description)
     .transform((val, ctx) => {
       try {
         return parseIsoLikeString(val.trim());
@@ -33,12 +34,16 @@ const isoDateTimeString = () =>
       }
     });
 
+// OpenAI’s guides (and Azure’s) explicitly say to add clear descriptions.
+// including format hints and examples—so the model knows when to use the tool and 
+// how to structure each argument. Put examples directly in the param descriptions
 const listEventsSchema = z.object({
-  startTime: isoDateTimeString().optional(),
-  endTime: isoDateTimeString().optional(),
-  // simplified version --- avoid uncessary complexity (simple|shorter prompt for agent use)
-  // maxResults: z.number().int().min(1).max(50).optional(),
-  // query: z.string().min(1).optional(),
+  startTime: isoDateTimeString( // concise-short is better for tool usage
+    "Início (ISO 8601 format, e.g., 2024-01-15T09:00:00Z or 2024-01-15)"
+  ),
+  endTime: isoDateTimeString(
+    "Término (ISO 8601 format, e.g., 2024-01-15T17:00:00Z or 2024-01-15)"
+  ),
 });
 
 export const createGoogleCalendarTools = () => {
@@ -89,9 +94,6 @@ export const createGoogleCalendarTools = () => {
       if (parsedInput.endTime) {
         params.timeMax = parsedInput.endTime;
       }
-      // if (parsedInput.query) {
-      //   params.q = parsedInput.query;
-      // }
 
       const response = await calendar.events.list(params);
       const events = response.data.items ?? [];
@@ -104,7 +106,7 @@ export const createGoogleCalendarTools = () => {
     },
     {
       name: "calendar_consulta_eventos",
-      description: "Lista eventos agendados de startTime até endTime, utilizando datas ISO.",
+      description: "Lista eventos agendados de startTime até endTime (ISO 8601).",
       schema: listEventsSchema,
     }
   );

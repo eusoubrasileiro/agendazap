@@ -60,7 +60,7 @@ export function registerAgentRoutes(
       // Generate system prompt
       const services_joined = services.join(", ");
       const business_hours_joined = business_hours.join(", ");
-      const systemPrompt = `You are a helpful assistant for ${business_name}, a ${business_type}. You offer the following services: ${services_joined}. Business hours: ${business_hours_joined}. Help customers with inquiries about these services.`;
+      const systemPrompt = `Você é um assistente de agendamento do ${business_name}, a ${business_type}. Você oferece os seguintes serviços: ${services_joined}. Horário de funcionamento: ${business_hours_joined}. Ajude os clientes com perguntas sobre esses serviços. Hoje é ${new Date().toLocaleDateString("pt-BR")}.`;
 
       // Store configuration - to replace with postgres in future
       agentConfigs.set(thread_id, {
