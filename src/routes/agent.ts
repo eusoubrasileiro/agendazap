@@ -79,7 +79,7 @@ export function registerAgentRoutes(
         calendarId: undefined,
         calendarName: undefined,
         calendarPrimary: undefined,
-        googleUserId: undefined,
+        userId: undefined,
       });
       // persist dev store
       persistAgentConfigsToDisk(agentConfigs);
@@ -117,7 +117,7 @@ export function registerAgentRoutes(
           error: "Agent configuration not found. Register agent first using /api/agent/register",
         });
       }
-      const { googleUserId, calendarId } = config;
+      const { userId, calendarId } = config;
 
       // Invoke agent
       const agentState = await agent.invoke(
@@ -125,7 +125,7 @@ export function registerAgentRoutes(
         {
           context: {
             systemPrompt: config.systemPrompt,
-            userId: googleUserId,
+            userId: userId,
             calendarId,
           },
           configurable: { thread_id },
@@ -159,6 +159,7 @@ export function registerAgentRoutes(
         calendar_id,
         calendar_name,
         calendar_primary,
+        userId,
         google_user_id,
       } = req.body ?? {};
 
@@ -191,10 +192,12 @@ export function registerAgentRoutes(
         calendarId,
         calendarName: calendarName ?? existing.calendarName,
         calendarPrimary: calendarPrimaryValue,
-        googleUserId:
-          typeof google_user_id === "string" && google_user_id.trim() !== ""
-            ? google_user_id.trim()
-            : existing.googleUserId,
+        userId:
+          typeof userId === "string" && userId.trim() !== ""
+            ? userId.trim()
+            : (typeof google_user_id === "string" && google_user_id.trim() !== ""
+                ? google_user_id.trim()
+                : existing.userId),
       };
 
       agentConfigs.set(thread_id, updated);

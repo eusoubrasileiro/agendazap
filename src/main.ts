@@ -19,7 +19,7 @@ export interface AgentConfig {
   calendarId?: string;
   calendarName?: string;
   calendarPrimary?: boolean;
-  googleUserId?: string;
+  userId?: string;
 }
 
 // In-memory storage for agent configurations keyed by thread_id (${client_id}-${agent_id})
@@ -56,11 +56,20 @@ registerGoogleOAuthRoutes(app);
 const port = Number(process.env.BACKEND_PORT ?? 3000);
 
 export const server = app.listen(port, () => {
-  logger.info(`Express server running on port ${port}`);
-  logger.info(`Register agent: POST ${BASE_URL}:${port}/api/agent/register`);
-  logger.info(`Chat with agent: POST ${BASE_URL}:${port}/api/agent/chat`);
-  logger.info(`Google OAuth start: GET ${BASE_URL}:${port}/api/google/connect`);
-  logger.info(`Google OAuth callback: GET ${BASE_URL}:${port}/api/google/callback`);
+  const lines = [
+    `Express server running on ${BASE_URL}:${port}`,
+    `Register agent: POST ${BASE_URL}:${port}/api/agent/register`,
+    `Chat with agent: POST ${BASE_URL}:${port}/api/agent/chat`,
+    `Set agent calendar: POST ${BASE_URL}:${port}/api/agent/calendar`,
+    `Google OAuth start: GET ${BASE_URL}:${port}/api/google/connect`,
+    `Google OAuth callback: GET ${BASE_URL}:${port}/api/google/callback`,
+    `List calendars: GET ${BASE_URL}:${port}/api/google/calendar/list?userId=<id>`,
+    `Health: GET ${BASE_URL}:${port}/`,
+  ];
+  lines.forEach((l) => {
+    logger.info(l);
+    console.log(l);
+  });
 });
 
 server.on("error", (error) => {

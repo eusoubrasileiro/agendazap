@@ -400,7 +400,7 @@ const selectCalendar = async () => {
 
   await postJson<{ success: boolean }>("/api/agent/calendar", {
     thread_id: threadId,
-    google_user_id: state.userId,
+    userId: state.userId,
     calendar_id: chosen.id,
     calendar_name: chosen.name,
     calendar_primary: Boolean(chosen.primary),

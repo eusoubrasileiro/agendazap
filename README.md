@@ -109,20 +109,20 @@ The route retrieves the stored prompt, invokes the LangGraph agent, and returns 
 POST /api/agent/calendar
 {
   "thread_id": "demo-client-calendar-01",
+  "userId": "demo-user",
   "calendar_id": "primary",
   "calendar_name": "Espaco Elegance",
-  "calendar_primary": true,
-  "google_user_id": "demo-user"
+  "calendar_primary": true
 }
 ```
 
-Persists the calendar choice (and associated Google user) so LangGraph tools can access the right agenda.
+Persists the calendar choice (and associated userId) into `server-agents.json` so LangGraph tools can access the right agenda.
 
 ### Google OAuth
 
 1. In the client REPL, run `connect <userId>` (defaults to `demo-user`). The CLI prints the Google consent URL.
 2. Paste that URL in a browser. Google uses the credentials from `.env` and returns to `https://your-domain.example/api/google/callback`.
-3. The backend exchanges the code, stores tokens in-memory, and redirects to `/onboarding` on the configured frontend/base URL (or returns JSON if the redirect fails).
+3. The backend exchanges the code and stores tokens in `.server-google-tokens.json` (dev store).
 
 Token persistence is intentionally ephemeral here; swap the map for Redis/Postgres when we move this code back into the full SaaS project.
 
@@ -134,7 +134,7 @@ Token persistence is intentionally ephemeral here; swap the map for Redis/Postgr
 - `calendar` - fetches the user’s calendars and saves the chosen one for agent tools.
 - `status` - quick summary of the current configuration.
 
-The CLI persists only the current thread/user/calendar selection to `.langgraph-client-state.json`. Google OAuth tokens are saved by the backend in its own file database.
+The CLI persists only `threadId` and `userId` to `.langgraph-client-state.json`. Selected calendar and Google OAuth tokens are saved by the backend (`server-agents.json` and `.server-google-tokens.json`).
 
 Launch `npm run client` and use the arrow keys/enter to pick an action; the CLI will prompt for any required fields.
 
