@@ -1,6 +1,8 @@
 import type { Express, Request } from "express";
 import { google, type Auth, type calendar_v3 } from "googleapis";
 import { logger } from "logger";
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import path from "node:path";
 
 /**
  * Scopes describe which Google APIs we want to access.
@@ -13,6 +15,54 @@ const GOOGLE_SCOPES = ["https://www.googleapis.com/auth/calendar"];
  * Replace with persistent storage (database/redis) in production.
  */
 const googleTokenStore = new Map<string, Auth.Credentials>();
+
+// Very simple file-based persistence for OAuth tokens (temporary dev DB)
+const TOKENS_FILE = path.resolve(process.cwd(), ".server-google-tokens.json");
+
+const loadTokensFromDisk = () => {
+  try {
+    if (!existsSync(TOKENS_FILE)) return;
+    const raw = readFileSync(TOKENS_FILE, "utf-8");
+    if (!raw.trim()) return;
+    const data = JSON.parse(raw) as Record<string, Partial<Auth.Credentials>>;
+    for (const [userId, creds] of Object.entries(data)) {
+      // Only pick known fields
+      const filtered: Auth.Credentials = {
+        access_token: typeof creds.access_token === "string" ? creds.access_token : undefined,
+        refresh_token: typeof creds.refresh_token === "string" ? creds.refresh_token : undefined,
+        expiry_date: typeof creds.expiry_date === "number" ? creds.expiry_date : undefined,
+        token_type: typeof creds.token_type === "string" ? creds.token_type : undefined,
+        scope: typeof creds.scope === "string" ? creds.scope : undefined,
+        id_token: typeof (creds as any).id_token === "string" ? (creds as any).id_token : undefined,
+      };
+      googleTokenStore.set(userId, filtered);
+    }
+    logger.info("Loaded Google OAuth tokens from disk", { count: googleTokenStore.size });
+  } catch (error) {
+    logger.error(`Failed to load tokens from disk: ${(error as Error).message}`, { error });
+  }
+};
+
+const persistTokensToDisk = () => {
+  try {
+    const out: Record<string, Partial<Auth.Credentials>> = {};
+    for (const [userId, creds] of googleTokenStore.entries()) {
+      out[userId] = {
+        access_token: creds.access_token,
+        refresh_token: creds.refresh_token,
+        expiry_date: creds.expiry_date,
+        token_type: creds.token_type,
+        scope: creds.scope,
+      };
+    }
+    writeFileSync(TOKENS_FILE, JSON.stringify(out, null, 2) + "\n", "utf-8");
+  } catch (error) {
+    logger.error(`Failed to persist tokens to disk: ${(error as Error).message}`, { error });
+  }
+};
+
+// Load tokens on server start
+loadTokensFromDisk();
 
 /**
  * Builds the redirect URI that Google will call once the user authorises.
@@ -129,6 +179,7 @@ export function registerGoogleOAuthRoutes(app: Express): void {
       // Store the tokens for this user on our in-memory token store
       // to move to a database or persistent storage in production
       googleTokenStore.set(userId, mergedTokens);
+      persistTokensToDisk();
       // Set the credentials on the OAuth2 client
       // should serialize it for persistent use?
       oauth2Client.setCredentials(mergedTokens);
@@ -151,31 +202,39 @@ export function registerGoogleOAuthRoutes(app: Express): void {
    * Requires that the user has already completed the OAuth flow.
    */
   app.get("/api/google/calendar", async (req, res) =>  {
-    const userId = req.query.userId as string;
-    if (!userId) {
-      return res.status(400).json({ error: "Missing userId parameter" });
+    try {
+      const userId = req.query.userId as string;
+      if (!userId) {
+        return res.status(400).json({ error: "Missing userId parameter" });
+      }
+
+      type CalendarLite = { id: string; name: string; primary?: boolean };
+      const out: CalendarLite[] = [];
+
+      const calendar = getGoogleCalendarClient(userId);
+
+      const { data } = await calendar.calendarList.list({
+        maxResults: 20,
+      } satisfies calendar_v3.Params$Resource$Calendarlist$List);
+
+      for (const it of data.items ?? []) {
+        if (!it?.id) continue;
+        out.push({
+          id: it.id,
+          name: it.summary ?? "",
+          primary: it.primary ?? undefined,
+        });
+      }
+
+      res.status(200).json(out);
+    } catch (error) {
+      const message = (error as Error).message || String(error);
+      if (message.includes("No stored Google credentials")) {
+        return res.status(404).json({ error: "Google account not connected for this userId" });
+      }
+      logger.error(`Failed to list calendars: ${message}`, { error });
+      res.status(500).json({ error: "Failed to fetch calendars" });
     }
-
-    type CalendarLite = { id: string; name: string; primary?: boolean };
-    const out: CalendarLite[] = [];
-    let pageToken: string | undefined;
-
-    const calendar = getGoogleCalendarClient(userId);
-
-    const { data } = await calendar.calendarList.list({
-      maxResults: 20,
-    } satisfies calendar_v3.Params$Resource$Calendarlist$List);
-
-    for (const it of data.items ?? []) {
-      if (!it?.id) continue;
-      out.push({
-        id: it.id,
-        name: it.summary ?? "",
-        primary: it.primary ?? undefined,
-      });
-    }
-
-    res.status(200).json(out);
   });
 
   //

@@ -28,13 +28,6 @@ interface CalendarSummary {
   primary?: boolean;
 }
 
-interface GoogleTokens {
-  accessToken?: string;
-  refreshToken?: string;
-  expiryDate?: number;
-  scope?: string;
-  tokenType?: string;
-}
 
 const API_BASE_URL =
   process.env.API_BASE_URL ??
@@ -64,39 +57,19 @@ interface PersistedState {
     name?: string | null;
     primary?: boolean;
   } | null;
-  tokens?: {
-    access_token?: string | null;
-    refresh_token?: string | null;
-    expiry?: number | null;
-    scope?: string | null;
-    token_type?: string | null;
-  } | null;
 }
 
 const state: {
   threadId: string | null;
   userId: string;
   calendar: CalendarSummary | null;
-  googleTokens: GoogleTokens | null;
 } = {
   threadId: null,
   userId: defaults.userId,
   calendar: null,
-  googleTokens: null,
 };
 
 loadStateFromDisk();
-
-const formatExpiry = (epoch?: number) => {
-  if (typeof epoch !== "number" || !Number.isFinite(epoch)) {
-    return "unknown";
-  }
-  const date = new Date(epoch);
-  if (Number.isNaN(date.getTime())) {
-    return "unknown";
-  }
-  return date.toISOString();
-};
 
 function loadStateFromDisk(): void {
   try {
@@ -145,44 +118,6 @@ function loadStateFromDisk(): void {
         state.calendar = { id: calId, name: undefined, primary: undefined };
       }
     }
-
-    if (parsed.tokens && typeof parsed.tokens === "object") {
-      const {
-        access_token,
-        refresh_token,
-        expiry,
-        scope,
-        token_type,
-      } = parsed.tokens;
-
-      if (
-        access_token ||
-        refresh_token ||
-        typeof expiry === "number" ||
-        scope ||
-        token_type
-      ) {
-        state.googleTokens = {
-          accessToken:
-            typeof access_token === "string" && access_token.trim().length > 0
-              ? access_token
-              : undefined,
-          refreshToken:
-            typeof refresh_token === "string" && refresh_token.trim().length > 0
-              ? refresh_token
-              : undefined,
-          expiryDate: typeof expiry === "number" ? expiry : undefined,
-          scope:
-            typeof scope === "string" && scope.trim().length > 0
-              ? scope
-              : undefined,
-          tokenType:
-            typeof token_type === "string" && token_type.trim().length > 0
-              ? token_type
-              : undefined,
-        };
-      }
-    }
   } catch (error) {
     console.error(
       `Failed to load CLI state: ${(error as Error).message ?? error}`
@@ -201,15 +136,6 @@ function persistState(): void {
             id: state.calendar.id,
             name: state.calendar.name ?? null,
             primary: state.calendar.primary ?? null,
-          }
-        : null,
-      tokens: state.googleTokens
-        ? {
-            access_token: state.googleTokens.accessToken ?? null,
-            refresh_token: state.googleTokens.refreshToken ?? null,
-            expiry: state.googleTokens.expiryDate ?? null,
-            scope: state.googleTokens.scope ?? null,
-            token_type: state.googleTokens.tokenType ?? null,
           }
         : null,
     };
@@ -283,70 +209,7 @@ const getJson = async <T>(path: string): Promise<T> => {
   return (await response.json()) as T;
 };
 
-interface GoogleTokenResponse {
-  access_token?: string;
-  refresh_token?: string;
-  expiry_date?: number;
-  scope?: string;
-  token_type?: string;
-}
-
-const fetchGoogleTokens = async (userId: string): Promise<GoogleTokens | null> => {
-  const url = new URL("/api/google/credentials", API_BASE_URL);
-  url.searchParams.set("userId", userId);
-
-  const response = await fetch(url);
-
-  if (response.status === 404) {
-    return null;
-  }
-
-  if (!response.ok) {
-    throw new Error(
-      `Request failed (${response.status}): ${await readBody(response)}`
-    );
-  }
-
-  const data = (await response.json()) as GoogleTokenResponse;
-  return {
-    accessToken:
-      typeof data.access_token === "string" && data.access_token.trim().length > 0
-        ? data.access_token
-        : undefined,
-    refreshToken:
-      typeof data.refresh_token === "string" && data.refresh_token.trim().length > 0
-        ? data.refresh_token
-        : undefined,
-    expiryDate: typeof data.expiry_date === "number" ? data.expiry_date : undefined,
-    scope:
-      typeof data.scope === "string" && data.scope.trim().length > 0
-        ? data.scope
-        : undefined,
-    tokenType:
-      typeof data.token_type === "string" && data.token_type.trim().length > 0
-        ? data.token_type
-        : undefined,
-  };
-};
-
-const syncGoogleTokens = async (userId: string) => {
-  try {
-    const tokens = await fetchGoogleTokens(userId);
-    if (!tokens) {
-      console.log(
-        "\nGoogle tokens not found yet. Complete the OAuth flow in the browser and try again.\n"
-      );
-      return;
-    }
-    state.googleTokens = tokens;
-    persistState();
-    console.log("\nGoogle OAuth tokens saved to .langgraph-client-state.json\n");
-  } catch (error) {
-    console.error(
-      `\nFailed to fetch Google tokens: ${(error as Error).message || error}\n`
-    );
-  }
-};
+// No local token sync: backend stores tokens in its own file DB.
 
 const ensureThreadId = () => {
   if (!state.threadId) {
@@ -361,10 +224,6 @@ const showStatus = () => {
   console.log(`API base URL: ${API_BASE_URL}`);
   console.log(`thread_id   : ${state.threadId ?? "(not set)"}`);
   console.log(`userId      : ${state.userId}`);
-  const tokenStatus = state.googleTokens
-    ? `stored (expires ${formatExpiry(state.googleTokens.expiryDate)})`
-    : "(not stored)";
-  console.log(`tokens     : ${tokenStatus}`);
   console.log(
     `calendar   : ${
       state.calendar
@@ -499,7 +358,6 @@ const startGoogleOAuth = async () => {
   if (!result) return;
 
   state.userId = result.userId.trim() || state.userId;
-  state.googleTokens = null;
   persistState();
 
   const url = new URL("/api/google/connect", API_BASE_URL);
@@ -519,24 +377,12 @@ const startGoogleOAuth = async () => {
     console.log(location);
     console.log("");
 
-    const ack = await ask<{ done: string }>({
+    await ask<{ ok: string }>({
       type: "text",
-      name: "done",
-      message: "Press ENTER after completing OAuth (type skip to postpone token sync)",
+      name: "ok",
+      message: "Press ENTER after completing OAuth in the browser",
       initial: "",
     });
-
-    if (ack && typeof ack.done === "string") {
-      if (ack.done.trim().toLowerCase() !== "skip") {
-        await syncGoogleTokens(state.userId);
-      } else {
-        console.log(
-          "\nSkipped token download. Run \"Register Google OAuth\" later to sync tokens.\n"
-        );
-      }
-    } else {
-      console.log("\nToken sync cancelled.\n");
-    }
     return;
   }
 
