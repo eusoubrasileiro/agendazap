@@ -119,6 +119,23 @@ export function registerAgentRoutes(
       }
       const { userId, calendarId } = config;
 
+      // If the agent thread has not been linked to a Google user or calendar yet,
+      // return an informative error so clients can guide the user to finish setup.
+      if (!userId) {
+        return res.status(409).json({
+          error: "Agent not linked to a Google user",
+          action: "Run calendar selection after OAuth",
+          hint: "Call POST /api/agent/calendar with { thread_id, userId, calendar_id }",
+        });
+      }
+      if (!calendarId) {
+        return res.status(409).json({
+          error: "No calendar selected for this agent",
+          action: "Select a calendar",
+          hint: "Call POST /api/agent/calendar with { thread_id, userId, calendar_id }",
+        });
+      }
+
       // Invoke agent
       const agentState = await agent.invoke(
         { messages: [new HumanMessage(message)] },
