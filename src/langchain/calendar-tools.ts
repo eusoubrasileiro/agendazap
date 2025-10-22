@@ -57,28 +57,35 @@ export const createGoogleCalendarTools = () => {
     return `- ${summary} (${start} → ${end})`;
   }
 
-  const queryEvents = tool(
+  // DRY helper to resolve Google Calendar client + selected calendar
+  function resolveCalendar(config: any):
+    | { calendar: calendar_v3.Calendar; calendarId: string }
+    | { error: string } {
+    const userId = config.context?.userId as string | undefined;
+    if (!userId) {
+      return { error: "Nenhum usuário Google associado ao agente. Conecte a conta antes de prosseguir." };
+    }
+    const calendarId = config.context?.calendarId as string | undefined;
+    if (!calendarId) {
+      return { error: "Nenhum calendário selecionado. Utilize o cliente para escolher um calendário." };
+    }
+    try {
+      const calendar = getGoogleCalendarClient(userId);
+      return { calendar, calendarId };
+    } catch (error) {
+      logger.error(`Falha ao obter cliente do Google Calendar: ${(error as Error).message}`, {
+        error,
+        userId,
+      });
+      return { error: "Não foi possível acessar o Google Calendar. Revise a conexão OAuth." };
+    }
+  }
+
+  const verificaAgenda = tool(
     async (input, config) => {
-      const userId = config.context?.userId;
-      if (!userId) {
-        return "Nenhum usuário Google associado ao agente. Conecte a conta antes de consultar o calendário.";
-      }
-
-      const calendarId = config.context?.calendarId;
-      if (!calendarId) {
-        return "Nenhum calendário selecionado. Utilize o cliente para escolher um calendário antes de chamar esta ferramenta.";
-      }
-
-      let calendar: calendar_v3.Calendar;
-      try {
-        calendar = getGoogleCalendarClient(userId);
-      } catch (error) {
-        logger.error(`Falha ao obter cliente do Google Calendar: ${(error as Error).message}`, {
-          error,
-          userId,
-        });
-        return "Não foi possível acessar o Google Calendar. Revise a conexão OAuth.";
-      }
+      const ctx = resolveCalendar(config);
+      if ("error" in ctx) return ctx.error;
+      const { calendar, calendarId } = ctx;
 
       const params: calendar_v3.Params$Resource$Events$List = {
         calendarId,
@@ -105,11 +112,111 @@ export const createGoogleCalendarTools = () => {
       return `Encontrado ${events.length} evento(s):\n${summary}`;
     },
     {
-      name: "calendar_consulta_eventos",
-      description: "Lista eventos agendados de startTime até endTime (ISO 8601).",
+      name: "verifica_agenda",
+      description: "Verifica eventos agendados de startTime até endTime (ISO 8601).",
       schema: listEventsSchema,
     }
   );
 
-    return [queryEvents];
+  // --- Tool: Criar Agendamento ----
+  const createEventSchema = z.object({
+    customerName: z.string().min(1, "customerName é obrigatório"),
+    startTime: isoDateTimeString(
+      "Início (ISO 8601, e.g., 2024-01-15T09:00:00Z ou 2024-01-15T09:00:00-03:00)"
+    ),
+    endTime: isoDateTimeString(
+      "Término (ISO 8601, e.g., 2024-01-15T10:00:00Z ou 2024-01-15T10:00:00-03:00)"
+    ),
+    summary: z.string().optional().describe("Título opcional do evento"),
+    description: z.string().optional().describe("Descrição opcional"),
+    location: z.string().optional().describe("Local opcional"),
+  });
+
+  const criarAgendamento = tool(
+    async (input, config) => {
+      const ctx = resolveCalendar(config);
+      if ("error" in ctx) return ctx.error;
+      const { calendar, calendarId } = ctx;
+
+      const parsed = createEventSchema.parse(input);
+      const summary = parsed.summary ?? `Agendamento - ${parsed.customerName}`;
+      const event: calendar_v3.Schema$Event = {
+        summary,
+        description: parsed.description,
+        location: parsed.location,
+        start: { dateTime: parsed.startTime },
+        end: { dateTime: parsed.endTime },
+      };
+
+      const { data } = await calendar.events.insert({ calendarId, requestBody: event });
+      return `Agendamento criado. ID: ${data.id ?? "(desconhecido)"}`;
+    },
+    {
+      name: "criar_agendamento",
+      description:
+        "Cria um novo agendamento no calendário. Requer customerName, startTime e endTime (ISO).",
+      schema: createEventSchema,
+    }
+  );
+
+  // --- Tool: Reagendar Agendamento ----
+  const rescheduleEventSchema = z.object({
+    eventId: z.string().min(1, "eventId é obrigatório"),
+    startTime: isoDateTimeString(
+      "Novo início (ISO 8601, e.g., 2024-01-15T09:30:00-03:00)"
+    ),
+    endTime: isoDateTimeString(
+      "Novo término (ISO 8601, e.g., 2024-01-15T10:30:00-03:00)"
+    ),
+  });
+
+  const reagendarAgendamento = tool(
+    async (input, config) => {
+      const ctx = resolveCalendar(config);
+      if ("error" in ctx) return ctx.error;
+      const { calendar, calendarId } = ctx;
+
+      const parsed = rescheduleEventSchema.parse(input);
+      await calendar.events.update({
+        calendarId,
+        eventId: parsed.eventId,
+        requestBody: {
+          start: { dateTime: parsed.startTime },
+          end: { dateTime: parsed.endTime },
+        },
+      });
+      return `Agendamento ${parsed.eventId} reagendado.`;
+    },
+    {
+      name: "reagendar_agendamento",
+      description:
+        "Reagenda um evento existente. Forneça eventId (obtenha via verifica_agenda), startTime e endTime (ISO).",
+      schema: rescheduleEventSchema,
+    }
+  );
+
+  // --- Tool: Cancelar Agendamento ----
+  const cancelEventSchema = z.object({
+    eventId: z.string().min(1, "eventId é obrigatório"),
+  });
+
+  const cancelarAgendamento = tool(
+    async (input, config) => {
+      const ctx = resolveCalendar(config);
+      if ("error" in ctx) return ctx.error;
+      const { calendar, calendarId } = ctx;
+
+      const parsed = cancelEventSchema.parse(input);
+      await calendar.events.delete({ calendarId, eventId: parsed.eventId });
+      return `Agendamento ${parsed.eventId} cancelado.`;
+    },
+    {
+      name: "cancelar_agendamento",
+      description:
+        "Cancela um evento existente. Forneça eventId (obtenha via verifica_agenda).",
+      schema: cancelEventSchema,
+    }
+  );
+
+  return [verificaAgenda, criarAgendamento, reagendarAgendamento, cancelarAgendamento];
 }

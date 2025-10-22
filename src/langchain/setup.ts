@@ -12,7 +12,7 @@ const env = process.env;
 
 // Extended ChatOpenAI parameters interface
 interface ChatOpenAIParams {
-    useResponseApi: boolean; // whether to use the new response API    
+    useResponsesApi: boolean; // whether to use the new response API    
     model: string;
     temperature: number;
     maxRetries: number;    
@@ -48,7 +48,7 @@ const agentCheckpointer = new MemorySaver();
 // Application configuration from environment variables with defaults
 export const config: AppConfig = {
     modelParams: {
-        useResponseApi: true,
+        useResponsesApi: false, // we dont need builtin tools or other OpenAI features yet
         model: env.MODEL_NAME ?? "gpt-4.1-nano",
         maxRetries: parseInt(env.MAX_RETRIES ?? "3"),
         timeout: 30000, // 30s timeout
