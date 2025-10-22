@@ -51,22 +51,14 @@ const STATE_FILE = path.resolve(
 interface PersistedState {
   threadId?: string | null;
   userId?: string | null;
-  calendarId?: string | null;
-  calendar?: {
-    id: string;
-    name?: string | null;
-    primary?: boolean;
-  } | null;
 }
 
 const state: {
   threadId: string | null;
   userId: string;
-  calendar: CalendarSummary | null;
 } = {
   threadId: null,
   userId: defaults.userId,
-  calendar: null,
 };
 
 loadStateFromDisk();
@@ -94,30 +86,7 @@ function loadStateFromDisk(): void {
       }
     }
 
-    if (parsed.calendar && typeof parsed.calendar === "object") {
-      const { id, name, primary } = parsed.calendar;
-      if (typeof id === "string" && id.trim().length > 0) {
-        const primaryValue =
-          typeof primary === "boolean"
-            ? primary
-            : typeof primary === "string"
-              ? primary.toLowerCase() === "true"
-              : undefined;
-
-        state.calendar = {
-          id: id.trim(),
-          name: typeof name === "string" ? name : undefined,
-          primary: primaryValue,
-        };
-      }
-    }
-
-    if (!state.calendar && typeof parsed.calendarId === "string") {
-      const calId = parsed.calendarId.trim();
-      if (calId.length > 0) {
-        state.calendar = { id: calId, name: undefined, primary: undefined };
-      }
-    }
+    // calendar selection is stored server-side; CLI keeps only thread/user
   } catch (error) {
     console.error(
       `Failed to load CLI state: ${(error as Error).message ?? error}`
@@ -130,14 +99,6 @@ function persistState(): void {
     const payload: PersistedState = {
       threadId: state.threadId,
       userId: state.userId,
-      calendarId: state.calendar?.id ?? null,
-      calendar: state.calendar
-        ? {
-            id: state.calendar.id,
-            name: state.calendar.name ?? null,
-            primary: state.calendar.primary ?? null,
-          }
-        : null,
     };
     writeFileSync(STATE_FILE, `${JSON.stringify(payload, null, 2)}\n`, "utf-8");
   } catch (error) {
@@ -224,15 +185,6 @@ const showStatus = () => {
   console.log(`API base URL: ${API_BASE_URL}`);
   console.log(`thread_id   : ${state.threadId ?? "(not set)"}`);
   console.log(`userId      : ${state.userId}`);
-  console.log(
-    `calendar   : ${
-      state.calendar
-        ? `${state.calendar.name || state.calendar.id}${
-            state.calendar.primary ? " (primary)" : ""
-          }`
-        : "(not selected)"
-    }`
-  );
   console.log("");
 };
 
@@ -415,7 +367,7 @@ const selectCalendar = async () => {
 
   const query = new URLSearchParams({ userId: state.userId });
   const calendars = await getJson<CalendarSummary[]>(
-    `/api/google/calendar?${query.toString()}`
+    `/api/google/calendar/list?${query.toString()}`
   );
 
   if (!calendars.length) {
@@ -446,22 +398,15 @@ const selectCalendar = async () => {
     return;
   }
 
-  await postJson<{ success: boolean }>("/api/agent/calendar", {
+  await postJson<{ success: boolean }>("/api/google/calendar/select", {
     thread_id: threadId,
+    userId: state.userId,
     calendar_id: chosen.id,
     calendar_name: chosen.name,
     calendar_primary: Boolean(chosen.primary),
-    google_user_id: state.userId,
   });
 
-  state.calendar = chosen;
-  persistState();
-
-  console.log(
-    `\nCalendar selected: ${chosen.name || chosen.id}${
-      chosen.primary ? " (primary)" : ""
-    }\n`
-  );
+  console.log(`\nCalendar selected on server: ${chosen.name || chosen.id}${chosen.primary ? " (primary)" : ""}\n`);
 };
 
 const main = async () => {

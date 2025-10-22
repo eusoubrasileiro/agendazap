@@ -5,6 +5,7 @@ import { agent } from "@langchain/agent";
 import { logger } from "logger";
 import type { AgentConfig } from "main";
 import { renderSystemPrompt } from "../prompt/engine";
+import { getSelectedCalendar } from "./google-oauth";
 
 export function registerAgentRoutes(
   app: Express,
@@ -114,7 +115,9 @@ export function registerAgentRoutes(
           error: "Agent configuration not found. Register agent first using /api/agent/register",
         });
       }
-      const { googleUserId, calendarId } = config;
+      const selected = getSelectedCalendar(thread_id);
+      const googleUserId = selected?.userId ?? config.googleUserId;
+      const calendarId = selected?.calendarId ?? config.calendarId;
 
       // Invoke agent
       const agentState = await agent.invoke(

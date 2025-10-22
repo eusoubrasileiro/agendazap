@@ -64,6 +64,45 @@ const persistTokensToDisk = () => {
 // Load tokens on server start
 loadTokensFromDisk();
 
+// Selected calendars store (per thread)
+type SelectedCalendar = { calendarId: string; calendarName?: string; calendarPrimary?: boolean; userId: string };
+const SELECTED_CALENDARS_FILE = path.resolve(process.cwd(), ".server-selected-calendars.json");
+const selectedCalendarsStore = new Map<string, SelectedCalendar>();
+
+const loadSelectedCalendarsFromDisk = () => {
+  try {
+    if (!existsSync(SELECTED_CALENDARS_FILE)) return;
+    const raw = readFileSync(SELECTED_CALENDARS_FILE, "utf-8");
+    if (!raw.trim()) return;
+    const data = JSON.parse(raw) as Record<string, SelectedCalendar>;
+    for (const [threadId, sel] of Object.entries(data)) {
+      if (sel && typeof sel.calendarId === "string" && typeof sel.userId === "string") {
+        selectedCalendarsStore.set(threadId, sel);
+      }
+    }
+    logger.info("Loaded selected calendars from disk", { count: selectedCalendarsStore.size });
+  } catch (error) {
+    logger.error(`Failed to load selected calendars: ${(error as Error).message}`, { error });
+  }
+};
+
+const persistSelectedCalendarsToDisk = () => {
+  try {
+    const out: Record<string, SelectedCalendar> = {};
+    for (const [threadId, sel] of selectedCalendarsStore.entries()) {
+      out[threadId] = sel;
+    }
+    writeFileSync(SELECTED_CALENDARS_FILE, JSON.stringify(out, null, 2) + "\n", "utf-8");
+  } catch (error) {
+    logger.error(`Failed to persist selected calendars: ${(error as Error).message}`, { error });
+  }
+};
+
+loadSelectedCalendarsFromDisk();
+
+export const getSelectedCalendar = (threadId: string): SelectedCalendar | undefined =>
+  selectedCalendarsStore.get(threadId);
+
 /**
  * Builds the redirect URI that Google will call once the user authorises.
  * Must match what you configure in the Google Cloud console.
@@ -201,7 +240,7 @@ export function registerGoogleOAuthRoutes(app: Express): void {
    * Step 3: Lists calendars on the user's calendar list.
    * Requires that the user has already completed the OAuth flow.
    */
-  app.get("/api/google/calendar", async (req, res) =>  {
+  app.get("/api/google/calendar/list", async (req, res) =>  {
     try {
       const userId = req.query.userId as string;
       if (!userId) {
@@ -237,32 +276,38 @@ export function registerGoogleOAuthRoutes(app: Express): void {
     }
   });
 
-  //
-  // utility endpoint to get stored google oauth credentials for a user
-  // never exposed in production
-  // used for debugging and testing only
-  //
-  app.get("/api/google/credentials", (req, res) => {
-    const userId = req.query.userId;
+  // Save the selected calendar for a given agent thread and user
+  app.post("/api/google/calendar/select", (req, res) => {
+    try {
+      const { thread_id, userId, calendar_id, calendar_name, calendar_primary } = req.body ?? {};
 
-    if (typeof userId !== "string" || userId.trim() === "") {
-      return res.status(400).json({ error: "Missing userId parameter" });
+      if (typeof thread_id !== "string" || thread_id.trim() === "") {
+        return res.status(400).json({ error: "thread_id is required" });
+      }
+      if (typeof userId !== "string" || userId.trim() === "") {
+        return res.status(400).json({ error: "userId is required" });
+      }
+      if (typeof calendar_id !== "string" || calendar_id.trim() === "") {
+        return res.status(400).json({ error: "calendar_id is required" });
+      }
+
+      selectedCalendarsStore.set(thread_id, {
+        calendarId: calendar_id.trim(),
+        calendarName: typeof calendar_name === "string" ? calendar_name : undefined,
+        calendarPrimary:
+          typeof calendar_primary === "boolean"
+            ? calendar_primary
+            : typeof calendar_primary === "string"
+              ? calendar_primary.toLowerCase() === "true"
+              : undefined,
+        userId: userId.trim(),
+      });
+      persistSelectedCalendarsToDisk();
+      res.status(200).json({ success: true });
+    } catch (error) {
+      logger.error(`Failed to select calendar: ${(error as Error).message}`, { error });
+      res.status(500).json({ error: "Failed to select calendar" });
     }
-
-    const credentials = googleTokenStore.get(userId);
-    if (!credentials) {
-      return res.status(404).json({ error: "No stored credentials for this user" });
-    }
-
-    const { access_token, refresh_token, expiry_date, token_type, scope } = credentials;
-
-    res.status(200).json({
-      access_token: access_token ?? null,
-      refresh_token: refresh_token ?? null,
-      expiry_date: expiry_date ?? null,
-      token_type: token_type ?? null,
-      scope: scope ?? null,
-    });
   });
 
 }
