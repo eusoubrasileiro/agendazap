@@ -1,5 +1,7 @@
 import "dotenv/config";
 
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import prompts, { type PromptObject } from "prompts";
 
 interface RegisterPayload {
@@ -40,6 +42,21 @@ const defaults = {
   userId: process.env.DEFAULT_USER_ID ?? "demo-user",
 };
 
+const STATE_FILE = path.resolve(
+  process.cwd(),
+  process.env.CLIENT_STATE_PATH ?? ".langgraph-client-state.json"
+);
+
+interface PersistedState {
+  threadId?: string | null;
+  userId?: string | null;
+  calendar?: {
+    id: string;
+    name?: string | null;
+    primary?: boolean;
+  } | null;
+}
+
 const state: {
   threadId: string | null;
   userId: string;
@@ -49,6 +66,76 @@ const state: {
   userId: defaults.userId,
   calendar: null,
 };
+
+loadStateFromDisk();
+
+function loadStateFromDisk(): void {
+  try {
+    if (!existsSync(STATE_FILE)) {
+      return;
+    }
+    const raw = readFileSync(STATE_FILE, "utf-8");
+    if (!raw.trim()) {
+      return;
+    }
+    const parsed: PersistedState = JSON.parse(raw);
+
+    if (parsed.threadId && typeof parsed.threadId === "string") {
+      const trimmed = parsed.threadId.trim();
+      state.threadId = trimmed.length > 0 ? trimmed : null;
+    }
+
+    if (parsed.userId && typeof parsed.userId === "string") {
+      const trimmed = parsed.userId.trim();
+      if (trimmed.length > 0) {
+        state.userId = trimmed;
+      }
+    }
+
+    if (parsed.calendar && typeof parsed.calendar === "object") {
+      const { id, name, primary } = parsed.calendar;
+      if (typeof id === "string" && id.trim().length > 0) {
+        const primaryValue =
+          typeof primary === "boolean"
+            ? primary
+            : typeof primary === "string"
+              ? primary.toLowerCase() === "true"
+              : undefined;
+
+        state.calendar = {
+          id: id.trim(),
+          name: typeof name === "string" ? name : undefined,
+          primary: primaryValue,
+        };
+      }
+    }
+  } catch (error) {
+    console.error(
+      `Failed to load CLI state: ${(error as Error).message ?? error}`
+    );
+  }
+}
+
+function persistState(): void {
+  try {
+    const payload: PersistedState = {
+      threadId: state.threadId,
+      userId: state.userId,
+      calendar: state.calendar
+        ? {
+            id: state.calendar.id,
+            name: state.calendar.name ?? null,
+            primary: state.calendar.primary,
+          }
+        : null,
+    };
+    writeFileSync(STATE_FILE, `${JSON.stringify(payload, null, 2)}\n`, "utf-8");
+  } catch (error) {
+    console.error(
+      `Failed to persist CLI state: ${(error as Error).message ?? error}`
+    );
+  }
+}
 
 const parseList = (value: string) =>
   value
@@ -114,7 +201,7 @@ const getJson = async <T>(path: string): Promise<T> => {
 
 const ensureThreadId = () => {
   if (!state.threadId) {
-    throw new Error('thread_id not set. Run "Register agent" or "Set thread_id".');
+    throw new Error('thread_id not set. Run "Register agent" first.');
   }
   return state.threadId;
 };
@@ -201,36 +288,51 @@ const registerAgent = async () => {
   );
   state.threadId = response.thread_id;
   state.calendar = null;
+  persistState();
 
   console.log(`\nRegistered agent. thread_id=${state.threadId}\n`);
 };
 
 const chatWithAgent = async () => {
   const threadId = ensureThreadId();
+  console.log("\nChat mode. Type `exit` to leave.\n");
 
-  const result = await ask<{ message: string }>({
-    type: "text",
-    name: "message",
-    message: "Message",
-  });
+  while (true) {
+    const result = await ask<{ message: string }>({
+      type: "text",
+      name: "message",
+      message: "Message",
+    });
 
-  if (!result) {
-    return;
+    if (!result) {
+      console.log("\nChat cancelled.\n");
+      break;
+    }
+
+    const message = (result.message ?? "").trim();
+
+    if (!message) {
+      continue;
+    }
+
+    if (message.toLowerCase() === "exit") {
+      console.log("\nLeaving chat.\n");
+      break;
+    }
+
+    try {
+      const response = await postJson<ChatResponse>("/api/agent/chat", {
+        thread_id: threadId,
+        message,
+      });
+
+      console.log(`\nAgent (${response.thread_id}): ${response.response}\n`);
+    } catch (error) {
+      console.error(
+        `\nchat failed: ${(error as Error).message || error}\n`
+      );
+    }
   }
-
-  const { message } = result;
-
-  if (!message || !message.trim()) {
-    console.log("\nNo message sent.\n");
-    return;
-  }
-
-  const response = await postJson<ChatResponse>("/api/agent/chat", {
-    thread_id: threadId,
-    message,
-  });
-
-  console.log(`\nAgent (${response.thread_id}): ${response.response}\n`);
 };
 
 const startGoogleOAuth = async () => {
@@ -244,6 +346,7 @@ const startGoogleOAuth = async () => {
   if (!result) return;
 
   state.userId = result.userId.trim() || state.userId;
+  persistState();
 
   const url = new URL("/api/google/connect", API_BASE_URL);
   url.searchParams.set("userId", state.userId);
@@ -271,42 +374,6 @@ const startGoogleOAuth = async () => {
   );
 };
 
-const setThreadId = async () => {
-  const result = await ask<{ threadId: string }>({
-    type: "text",
-    name: "threadId",
-    message: "Set thread_id",
-    initial: state.threadId ?? "",
-  });
-
-  if (!result) return;
-
-  const previousThread = state.threadId;
-  const nextThread = result.threadId.trim();
-
-  state.threadId = nextThread || previousThread;
-
-  if (!state.threadId || state.threadId !== previousThread) {
-    state.calendar = null;
-  }
-
-  console.log(`\nthread_id is now ${state.threadId ?? "(not set)"}\n`);
-};
-
-const setUserId = async () => {
-  const result = await ask<{ userId: string }>({
-    type: "text",
-    name: "userId",
-    message: "Set userId",
-    initial: state.userId,
-  });
-
-  if (!result) return;
-
-  state.userId = result.userId.trim() || state.userId;
-  console.log(`\nuserId is now ${state.userId}\n`);
-};
-
 const selectCalendar = async () => {
   const threadId = ensureThreadId();
 
@@ -320,6 +387,7 @@ const selectCalendar = async () => {
   if (!result) return;
 
   state.userId = result.userId.trim() || state.userId;
+  persistState();
 
   if (!state.userId) {
     console.log("\nNo userId set. Use the OAuth flow first.\n");
@@ -368,6 +436,7 @@ const selectCalendar = async () => {
   });
 
   state.calendar = chosen;
+  persistState();
 
   console.log(
     `\nCalendar selected: ${chosen.name || chosen.id}${
@@ -386,8 +455,6 @@ const main = async () => {
     | "chat"
     | "connect"
     | "calendar"
-    | "thread"
-    | "user"
     | "status"
     | "exit";
 
@@ -399,8 +466,6 @@ const main = async () => {
     chat: chatWithAgent,
     connect: startGoogleOAuth,
     calendar: selectCalendar,
-    thread: setThreadId,
-    user: setUserId,
     status: showStatus,
     exit: () => {
       console.log("\nBye!\n");
@@ -416,10 +481,8 @@ const main = async () => {
       choices: [
         { title: "Register agent", value: "register" },
         { title: "Chat with agent", value: "chat" },
-        { title: "Start Google OAuth", value: "connect" },
+        { title: "Register Google OAuth", value: "connect" },
         { title: "Select Google calendar", value: "calendar" },
-        { title: "Set thread_id", value: "thread" },
-        { title: "Set userId", value: "user" },
         { title: "Show status", value: "status" },
         { title: "Exit", value: "exit" },
       ],
