@@ -4,20 +4,33 @@ import { type calendar_v3 } from "googleapis";
 import { getGoogleCalendarClient } from "@routes/google-oauth";
 import { logger } from "logger";
 
+const parseIsoLikeString = (input: string): string => {
+  // native Date understands many formats, but requires timezone if no trailing "Z".
+  // If the string lacks timezone information, assume Brazil time (UTC-03:00) and normalise to UTC.
+  const hasTimezone = /[zZ]|[+-]\d{2}:?\d{2}$/.test(input);
+  const candidate = hasTimezone ? input : `${input}-03:00`;
+
+  const parsed = new Date(candidate);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error(`Invalid ISO 8601 string: "${input}"`);
+  }
+  return parsed.toISOString();
+};
+
 const isoDateTimeString = () =>
   z
     .string()
-    .datetime()
+    .min(1, "Datetime cannot be empty")
     .transform((val, ctx) => {
-      const parsed = new Date(val);
-      if (Number.isNaN(parsed.getTime())) {
+      try {
+        return parseIsoLikeString(val.trim());
+      } catch (error) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `Invalid ISO 8601 string: "${val}"`,
+          message: (error as Error).message,
         });
         return z.NEVER;
       }
-      return parsed.toISOString();
     });
 
 const listEventsSchema = z.object({
