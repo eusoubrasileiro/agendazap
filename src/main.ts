@@ -6,6 +6,7 @@ import express from "express";
 import { registerAgentRoutes } from "./routes/agent";
 import { registerGoogleOAuthRoutes } from "./routes/google-oauth";
 import { logger } from "./logger";
+import { loadAgentConfigsFromDisk } from "./storage/agents";
 
 export interface AgentConfig {
   systemPrompt: string;
@@ -23,6 +24,9 @@ export interface AgentConfig {
 
 // In-memory storage for agent configurations keyed by thread_id (${client_id}-${agent_id})
 export const agentConfigs = new Map<string, AgentConfig>();
+
+// Load persisted agent configurations from disk (dev store)
+loadAgentConfigsFromDisk(agentConfigs);
 
 // Initialize Express app
 export const app = express();
@@ -52,11 +56,11 @@ registerGoogleOAuthRoutes(app);
 const port = Number(process.env.BACKEND_PORT ?? 3000);
 
 export const server = app.listen(port, () => {
-  console.log(`Express server running on port ${port}`);
-  console.log(`Register agent: POST ${BASE_URL}:${port}/api/agent/register`);
-  console.log(`Chat with agent: POST ${BASE_URL}:${port}/api/agent/chat`);
-  console.log(`Google OAuth start: GET ${BASE_URL}:${port}/api/google/connect`);
-  console.log(`Google OAuth callback: GET ${BASE_URL}:${port}/api/google/callback`);
+  logger.info(`Express server running on port ${port}`);
+  logger.info(`Register agent: POST ${BASE_URL}:${port}/api/agent/register`);
+  logger.info(`Chat with agent: POST ${BASE_URL}:${port}/api/agent/chat`);
+  logger.info(`Google OAuth start: GET ${BASE_URL}:${port}/api/google/connect`);
+  logger.info(`Google OAuth callback: GET ${BASE_URL}:${port}/api/google/callback`);
 });
 
 server.on("error", (error) => {
@@ -65,7 +69,7 @@ server.on("error", (error) => {
 });
 
 const shutdown = (signal: NodeJS.Signals) => {
-  console.log(`Received ${signal}. Shutting down gracefully.`);
+  logger.info(`Received ${signal}. Shutting down gracefully.`);
   server.close(() => process.exit(0));
 };
 

@@ -5,7 +5,7 @@ import { agent } from "@langchain/agent";
 import { logger } from "logger";
 import type { AgentConfig } from "main";
 import { renderSystemPrompt } from "../prompt/engine";
-import { getSelectedCalendar } from "./google-oauth";
+import { persistAgentConfigsToDisk } from "../storage/agents";
 
 export function registerAgentRoutes(
   app: Express,
@@ -81,6 +81,8 @@ export function registerAgentRoutes(
         calendarPrimary: undefined,
         googleUserId: undefined,
       });
+      // persist dev store
+      persistAgentConfigsToDisk(agentConfigs);
 
       res.status(201).json({
         success: true,
@@ -115,9 +117,7 @@ export function registerAgentRoutes(
           error: "Agent configuration not found. Register agent first using /api/agent/register",
         });
       }
-      const selected = getSelectedCalendar(thread_id);
-      const googleUserId = selected?.userId ?? config.googleUserId;
-      const calendarId = selected?.calendarId ?? config.calendarId;
+      const { googleUserId, calendarId } = config;
 
       // Invoke agent
       const agentState = await agent.invoke(
@@ -198,6 +198,7 @@ export function registerAgentRoutes(
       };
 
       agentConfigs.set(thread_id, updated);
+      persistAgentConfigsToDisk(agentConfigs);
       res.status(200).json({ success: true });
     } catch (error: any) {
       logger.error(`Failed to update calendar selection: ${error.message}`, {
