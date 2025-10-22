@@ -130,11 +130,11 @@ Token persistence is intentionally ephemeral here; swap the map for Redis/Postgr
 
 - `register` - prompts for the agent metadata, calls `/api/agent/register`, and stores the `thread_id`.
 - `chat [message]` - chats with the active agent; type `exit` to leave the loop.
-- `connect [userId]` - runs Google OAuth (shown in the menu as “Register Google OAuth”) and prints the consent URL.
+- `connect [userId]` - runs Google OAuth (shown in the menu as “Register Google OAuth”), prints the consent URL, and stores the resulting tokens locally.
 - `calendar` - fetches the user’s calendars and saves the chosen one for agent tools.
 - `status` - quick summary of the current configuration.
 
-The CLI persists the current thread/user/calendar selection to `.langgraph-client-state.json`, so your local auth context survives restarts.
+The CLI persists the current thread/user/calendar selection and Google OAuth tokens to `.langgraph-client-state.json`, so your local auth context survives restarts.
 
 Launch `npm run client` and use the arrow keys/enter to pick an action; the CLI will prompt for any required fields.
 

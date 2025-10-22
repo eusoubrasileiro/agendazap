@@ -178,4 +178,32 @@ export function registerGoogleOAuthRoutes(app: Express): void {
     res.status(200).json(out);
   });
 
+  //
+  // utility endpoint to get stored google oauth credentials for a user
+  // never exposed in production
+  // used for debugging and testing only
+  //
+  app.get("/api/google/credentials", (req, res) => {
+    const userId = req.query.userId;
+
+    if (typeof userId !== "string" || userId.trim() === "") {
+      return res.status(400).json({ error: "Missing userId parameter" });
+    }
+
+    const credentials = googleTokenStore.get(userId);
+    if (!credentials) {
+      return res.status(404).json({ error: "No stored credentials for this user" });
+    }
+
+    const { access_token, refresh_token, expiry_date, token_type, scope } = credentials;
+
+    res.status(200).json({
+      access_token: access_token ?? null,
+      refresh_token: refresh_token ?? null,
+      expiry_date: expiry_date ?? null,
+      token_type: token_type ?? null,
+      scope: scope ?? null,
+    });
+  });
+
 }
