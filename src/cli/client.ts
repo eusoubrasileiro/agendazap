@@ -200,6 +200,7 @@ const registerAgent = async () => {
     payload
   );
   state.threadId = response.thread_id;
+  state.calendar = null;
 
   console.log(`\nRegistered agent. thread_id=${state.threadId}\n`);
 };
@@ -280,7 +281,15 @@ const setThreadId = async () => {
 
   if (!result) return;
 
-  state.threadId = result.threadId.trim() || state.threadId;
+  const previousThread = state.threadId;
+  const nextThread = result.threadId.trim();
+
+  state.threadId = nextThread || previousThread;
+
+  if (!state.threadId || state.threadId !== previousThread) {
+    state.calendar = null;
+  }
+
   console.log(`\nthread_id is now ${state.threadId ?? "(not set)"}\n`);
 };
 
@@ -299,6 +308,8 @@ const setUserId = async () => {
 };
 
 const selectCalendar = async () => {
+  const threadId = ensureThreadId();
+
   const result = await ask<{ userId: string }>({
     type: "text",
     name: "userId",
@@ -347,6 +358,14 @@ const selectCalendar = async () => {
     console.log("\nSelected calendar not found.\n");
     return;
   }
+
+  await postJson<{ success: boolean }>("/api/agent/calendar", {
+    thread_id: threadId,
+    calendar_id: chosen.id,
+    calendar_name: chosen.name,
+    calendar_primary: Boolean(chosen.primary),
+    google_user_id: state.userId,
+  });
 
   state.calendar = chosen;
 

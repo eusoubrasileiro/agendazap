@@ -15,6 +15,10 @@ export interface AgentConfig {
   business_name: string;
   business_hours: string[];
   services: string[];
+  calendarId?: string;
+  calendarName?: string;
+  calendarPrimary?: boolean;
+  googleUserId?: string;
 }
 
 // In-memory storage for agent configurations keyed by thread_id (${client_id}-${agent_id})

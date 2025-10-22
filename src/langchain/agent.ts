@@ -1,15 +1,12 @@
 
-import { HumanMessage, AIMessage, RemoveMessage } from "@langchain/core/messages";                        // Standard message class
 import { createAgent, createMiddleware, dynamicSystemPromptMiddleware } from "langchain";            
-import { tool } from "@langchain/core/tools";                                 // Tool wrapper
 import { ChatOpenAI } from "@langchain/openai";               // Prebuilt agent constructor
 // import { type Runtime } from "@langchain/langgraph";  // maybe should use for type checking
 import * as z from "zod";
 import { config as appConfig} from "./setup";
-//import { createGoogleCalendarTools } from "./google-calendar-tools";
+import { createGoogleCalendarTools } from "./calendar-tools";
 
-//const agentTools = createGoogleCalendarTools();
-const agentTools = [];
+const agentTools = createGoogleCalendarTools();
 
 // see setup.ts for params
 const agentModel = new ChatOpenAI(appConfig.modelParams);
@@ -31,11 +28,9 @@ const trimMessages = createMiddleware({
 
 // Agent state schema argument 
 const contextAgent = z.object({
-  // for dynamic system prompt
   systemPrompt: z.string(),
-  // for google-calendar tools
   userId: z.string().optional(),
-  calendarId: z.string().optional()
+  calendarId: z.string().optional(),
 });
 
 // used before calling the LLM to set dynamic system prompt

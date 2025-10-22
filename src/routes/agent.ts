@@ -71,6 +71,10 @@ export function registerAgentRoutes(
         business_name,
         business_hours,
         services,
+        calendarId: undefined,
+        calendarName: undefined,
+        calendarPrimary: undefined,
+        googleUserId: undefined,
       });
 
       res.status(201).json({
@@ -106,13 +110,17 @@ export function registerAgentRoutes(
           error: "Agent configuration not found. Register agent first using /api/agent/register",
         });
       }
-      // const { client_id, agent_id } = config;
+      const { googleUserId, calendarId } = config;
 
       // Invoke agent
       const agentState = await agent.invoke(
         { messages: [new HumanMessage(message)] },
-        { 
-          context : { systemPrompt: config.systemPrompt},        
+        {
+          context: {
+            systemPrompt: config.systemPrompt,
+            userId: googleUserId,
+            calendarId,
+          },
           configurable: { thread_id },
         },
       );
@@ -134,6 +142,62 @@ export function registerAgentRoutes(
         error: "Failed to process message",
         details: error.message,
       });
+    }
+  });
+
+  app.post("/api/agent/calendar", async (req, res) => {
+    try {
+      const {
+        thread_id,
+        calendar_id,
+        calendar_name,
+        calendar_primary,
+        google_user_id,
+      } = req.body ?? {};
+
+      if (!thread_id || typeof thread_id !== "string" || thread_id.trim() === "") {
+        return res.status(400).json({ error: "thread_id is required" });
+      }
+      if (!calendar_id || typeof calendar_id !== "string" || calendar_id.trim() === "") {
+        return res.status(400).json({ error: "calendar_id is required" });
+      }
+
+      const existing = agentConfigs.get(thread_id);
+      if (!existing) {
+        return res.status(404).json({ error: "Agent configuration not found" });
+      }
+
+      let calendarPrimaryValue: boolean | undefined = existing.calendarPrimary;
+      if (typeof calendar_primary === "boolean") {
+        calendarPrimaryValue = calendar_primary;
+      } else if (typeof calendar_primary === "string") {
+        calendarPrimaryValue = calendar_primary.toLowerCase() === "true";
+      }
+
+      const calendarId = calendar_id.trim();
+
+      const calendarName =
+        typeof calendar_name === "string" ? calendar_name.trim() || undefined : undefined;
+
+      const updated: AgentConfig = {
+        ...existing,
+        calendarId,
+        calendarName: calendarName ?? existing.calendarName,
+        calendarPrimary: calendarPrimaryValue,
+        googleUserId:
+          typeof google_user_id === "string" && google_user_id.trim() !== ""
+            ? google_user_id.trim()
+            : existing.googleUserId,
+      };
+
+      agentConfigs.set(thread_id, updated);
+      res.status(200).json({ success: true });
+    } catch (error: any) {
+      logger.error(`Failed to update calendar selection: ${error.message}`, {
+        error: error.stack,
+        thread_id: req.body?.thread_id,
+      });
+      res.status(500).json({ error: "Failed to update calendar selection" });
     }
   });
 }

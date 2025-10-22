@@ -103,6 +103,21 @@ POST /api/agent/chat
 
 The route retrieves the stored prompt, invokes the LangGraph agent, and returns the latest AI message.
 
+### Select a Google Calendar for the agent
+
+```
+POST /api/agent/calendar
+{
+  "thread_id": "demo-client-calendar-01",
+  "calendar_id": "primary",
+  "calendar_name": "Espaco Elegance",
+  "calendar_primary": true,
+  "google_user_id": "demo-user"
+}
+```
+
+Persists the calendar choice (and associated Google user) so LangGraph tools can access the right agenda.
+
 ### Google OAuth
 
 1. In the client REPL, run `connect <userId>` (defaults to `demo-user`). The CLI prints the Google consent URL.
