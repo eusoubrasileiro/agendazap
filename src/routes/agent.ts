@@ -4,6 +4,7 @@ import { HumanMessage, AIMessage } from "@langchain/core/messages";
 import { agent } from "@langchain/agent";
 import { logger } from "logger";
 import type { AgentConfig } from "main";
+import { renderSystemPrompt } from "../prompt/engine";
 
 export function registerAgentRoutes(
   app: Express,
@@ -57,10 +58,13 @@ export function registerAgentRoutes(
       // Generate thread_id
       const thread_id = `${client_id}-${agent_id}`;
 
-      // Generate system prompt
-      const services_joined = services.join(", ");
-      const business_hours_joined = business_hours.join(", ");
-      const systemPrompt = `Você é um assistente de agendamento do ${business_name}, a ${business_type}. Você oferece os seguintes serviços: ${services_joined}. Horário de funcionamento: ${business_hours_joined}. Ajude os clientes com perguntas sobre esses serviços. Hoje é ${new Date().toLocaleDateString("pt-BR")}.`;
+      // Generate system prompt from template
+      const systemPrompt = renderSystemPrompt({
+        business_name,
+        business_type,
+        services,
+        business_hours,
+      });
 
       // Store configuration - to replace with postgres in future
       agentConfigs.set(thread_id, {
