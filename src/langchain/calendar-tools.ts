@@ -20,7 +20,7 @@ const parseIsoLikeString = (input: string): string => {
 const isoDateTimeString = (description: string) =>
   z
     .string()
-    .min(1, "Datetime cannot be empty")
+    .min(1, "Datetime é obrigatório")
     .describe(description)
     .transform((val, ctx) => {
       try {
@@ -39,22 +39,32 @@ const isoDateTimeString = (description: string) =>
 // how to structure each argument. Put examples directly in the param descriptions
 const listEventsSchema = z.object({
   startTime: isoDateTimeString( // concise-short is better for tool usage
-    "Início (ISO 8601 format, e.g., 2024-01-15T09:00:00Z or 2024-01-15)"
+    "Início (ISO 8601 format, e.g., 2024-01-15T09:00:00)"
   ),
   endTime: isoDateTimeString(
-    "Término (ISO 8601 format, e.g., 2024-01-15T17:00:00Z or 2024-01-15)"
+    "Término (ISO 8601 format, e.g., 2024-01-15T17:00:00)"
   ),
 });
 
 export const createGoogleCalendarTools = () => {
 
   // --- Tool: List Events ----
-  // Helper to format a Google Calendar event
+  // Helper to format a Google Calendar event (without timezone suffixes)
+  const compactDateTime = (s?: string | null): string => {
+    if (!s) return "?";
+    // Keep date-only values (YYYY-MM-DD) as-is
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    // Extract YYYY-MM-DD and HH:MM:SS, drop fractional seconds and timezone
+    const m = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})/);
+    if (m) return `${m[1]}T${m[2]}`;
+    return s; // fallback when format is unexpected
+  };
+
   function formatEvent(event: calendar_v3.Schema$Event): string {
     const summary = event.summary || "(no title)";
-    const start = event.start?.dateTime || event.start?.date || "?";
-    const end = event.end?.dateTime || event.end?.date || "?";
-    return `- ${summary} (${start} → ${end})`;
+    const start = compactDateTime(event.start?.dateTime || event.start?.date);
+    const end = compactDateTime(event.end?.dateTime || event.end?.date);
+    return `- ${summary} - ID - ${event.id} - (${start} → ${end})`;
   }
 
   // DRY helper to resolve Google Calendar client + selected calendar
@@ -81,7 +91,46 @@ export const createGoogleCalendarTools = () => {
     }
   }
 
-  const verificaAgenda = tool(
+  // --- Tool: Check Availability ----
+  const verificaDisponibilidade = tool(
+    async (input, config) => {
+      const ctx = resolveCalendar(config);
+      if ("error" in ctx) return ctx.error;
+      const { calendar, calendarId } = ctx;
+
+      const params: calendar_v3.Params$Resource$Events$List = {
+        calendarId,
+        singleEvents: true,
+        orderBy: "startTime",
+        maxResults: 10,
+      };
+
+      const parsedInput = listEventsSchema.parse(input);
+      if (parsedInput.startTime) {
+        params.timeMin = parsedInput.startTime;
+      }
+      if (parsedInput.endTime) {
+        params.timeMax = parsedInput.endTime;
+      }
+
+      const response = await calendar.events.list(params);
+      const events = response.data.items ?? [];
+      if (events.length === 0) {
+        return "Horário disponível.";
+      }
+      else {
+        return "Horário ocupado.";
+      }
+    },
+    {
+      name: "verifica_disponibilidade_agenda",
+      description: "Verifica disponibilidade na agenda no horário de startTime até endTime (ISO 8601).",
+      schema: listEventsSchema,
+    }
+  );
+
+  // --- Tool: List Events ----
+  const listaAgendamentos = tool(
     async (input, config) => {
       const ctx = resolveCalendar(config);
       if ("error" in ctx) return ctx.error;
@@ -112,38 +161,36 @@ export const createGoogleCalendarTools = () => {
       return `Encontrado ${events.length} evento(s):\n${summary}`;
     },
     {
-      name: "verifica_agenda",
-      description: "Verifica eventos agendados de startTime até endTime (ISO 8601).",
+      name: "lista_agendamentos",
+      description: "Lista serviços agendados de startTime até endTime (ISO 8601).",
       schema: listEventsSchema,
     }
   );
 
   // --- Tool: Criar Agendamento ----
-  const createEventSchema = z.object({
-    customerName: z.string().min(1, "customerName é obrigatório"),
+  const createEventSchema = z.object({    
     startTime: isoDateTimeString(
-      "Início (ISO 8601, e.g., 2024-01-15T09:00:00Z ou 2024-01-15T09:00:00-03:00)"
+      "Início (ISO 8601, e.g., 2024-01-15T09:00:00)"
     ),
     endTime: isoDateTimeString(
-      "Término (ISO 8601, e.g., 2024-01-15T10:00:00Z ou 2024-01-15T10:00:00-03:00)"
+      "Término (ISO 8601, e.g., 2024-01-15T10:00:00)"
     ),
-    summary: z.string().optional().describe("Título opcional do evento"),
-    description: z.string().optional().describe("Descrição opcional"),
-    location: z.string().optional().describe("Local opcional"),
+    customerName: z.string().min(1, "Nome do cliente é obrigatório").describe("Nome do Cliente"),
+    summary: z.string().describe("Descrição: Nome do Serviço"),
+    description: z.string().optional().describe("Descrição opcional")
   });
 
-  const criarAgendamento = tool(
+  const criaAgendamento = tool(
     async (input, config) => {
       const ctx = resolveCalendar(config);
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId } = ctx;
 
       const parsed = createEventSchema.parse(input);
-      const summary = parsed.summary ?? `Agendamento - ${parsed.customerName}`;
+      const summary = parsed.summary + ` - ${parsed.customerName}`;
       const event: calendar_v3.Schema$Event = {
         summary,
         description: parsed.description,
-        location: parsed.location,
         start: { dateTime: parsed.startTime },
         end: { dateTime: parsed.endTime },
       };
@@ -152,9 +199,9 @@ export const createGoogleCalendarTools = () => {
       return `Agendamento criado. ID: ${data.id ?? "(desconhecido)"}`;
     },
     {
-      name: "criar_agendamento",
+      name: "cria_agendamento",
       description:
-        "Cria um novo agendamento no calendário. Requer customerName, startTime e endTime (ISO).",
+        "Cria um novo agendamento. Requer customerName, startTime e endTime (ISO).",
       schema: createEventSchema,
     }
   );
@@ -163,14 +210,14 @@ export const createGoogleCalendarTools = () => {
   const rescheduleEventSchema = z.object({
     eventId: z.string().min(1, "eventId é obrigatório"),
     startTime: isoDateTimeString(
-      "Novo início (ISO 8601, e.g., 2024-01-15T09:30:00-03:00)"
+      "Novo início (ISO 8601, e.g., 2024-01-15T09:30:00)"
     ),
     endTime: isoDateTimeString(
-      "Novo término (ISO 8601, e.g., 2024-01-15T10:30:00-03:00)"
+      "Novo término (ISO 8601, e.g., 2024-01-15T10:30:00)"
     ),
   });
 
-  const reagendarAgendamento = tool(
+  const reagendaServico = tool(
     async (input, config) => {
       const ctx = resolveCalendar(config);
       if ("error" in ctx) return ctx.error;
@@ -188,9 +235,9 @@ export const createGoogleCalendarTools = () => {
       return `Agendamento ${parsed.eventId} reagendado.`;
     },
     {
-      name: "reagendar_agendamento",
+      name: "reagenda_servico",
       description:
-        "Reagenda um evento existente. Forneça eventId (obtenha via verifica_agenda), startTime e endTime (ISO).",
+        "Reagenda um serviço existente pelo seu eventId (obtenha via lista_agendamentos), novos startTime e endTime (ISO).",
       schema: rescheduleEventSchema,
     }
   );
@@ -200,7 +247,7 @@ export const createGoogleCalendarTools = () => {
     eventId: z.string().min(1, "eventId é obrigatório"),
   });
 
-  const cancelarAgendamento = tool(
+  const cancelaAgendamento = tool(
     async (input, config) => {
       const ctx = resolveCalendar(config);
       if ("error" in ctx) return ctx.error;
@@ -211,12 +258,12 @@ export const createGoogleCalendarTools = () => {
       return `Agendamento ${parsed.eventId} cancelado.`;
     },
     {
-      name: "cancelar_agendamento",
+      name: "cancela_agendamento",
       description:
-        "Cancela um evento existente. Forneça eventId (obtenha via verifica_agenda).",
+        "Cancela um evento existente pelo seu eventId (obtenha via lista_agendamentos).",
       schema: cancelEventSchema,
     }
   );
 
-  return [verificaAgenda, criarAgendamento, reagendarAgendamento, cancelarAgendamento];
+  return [verificaDisponibilidade, listaAgendamentos, criaAgendamento, reagendaServico, cancelaAgendamento];
 }
