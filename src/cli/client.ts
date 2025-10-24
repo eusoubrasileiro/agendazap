@@ -251,7 +251,6 @@ const registerAgent = async () => {
     payload
   );
   state.threadId = response.thread_id;
-  state.calendar = null;
   persistState();
 
   console.log(`\nRegistered agent. thread_id=${state.threadId}\n`);

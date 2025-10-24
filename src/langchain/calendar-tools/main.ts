@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type calendar_v3 } from "googleapis";
 import { getGoogleCalendarClient } from "@routes/google-oauth";
 import { logger } from "logger";
+import { Interval, invertToFree, mergeBusy, toDate, ceilToStep } from "./free-slots";
 
 const parseIsoLikeString = (input: string): string => {
   // native Date understands many formats, but requires timezone if no trailing "Z".
@@ -37,14 +38,24 @@ const isoDateTimeString = (description: string) =>
 // OpenAI’s guides (and Azure’s) explicitly say to add clear descriptions.
 // including format hints and examples—so the model knows when to use the tool and 
 // how to structure each argument. Put examples directly in the param descriptions
-const listEventsSchema = z.object({
-  startTime: isoDateTimeString( // concise-short is better for tool usage
+const nextAvailableSlot = z.object({
+  dayStart: isoDateTimeString( // concise-short is better for tool usage
     "Início (ISO 8601 format, e.g., 2024-01-15T09:00:00)"
   ),
-  endTime: isoDateTimeString(
+  dayEnd: isoDateTimeString(
     "Término (ISO 8601 format, e.g., 2024-01-15T17:00:00)"
   ),
+  durationMinutes: z.number().int().positive().describe("Duração do serviço em minutos (ex: 40)"),
 });
+
+const scheduleEventSchema = z.object({
+  timeStart: isoDateTimeString( // concise-short is better for tool usage
+    "Início (ISO 8601 format, e.g., 2024-01-15T09:00:00)"
+  ),
+  timeEnd: isoDateTimeString(
+    "Término (ISO 8601 format, e.g., 2024-01-15T17:00:00)"
+  )}
+);
 
 export const createGoogleCalendarTools = () => {
 
@@ -92,78 +103,78 @@ export const createGoogleCalendarTools = () => {
   }
 
   // --- Tool: Check Availability ----
-  const verificaDisponibilidade = tool(
+  const encontraHorarioDisponivel = tool(
     async (input, config) => {
       const ctx = resolveCalendar(config);
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId } = ctx;
+      const { dayStart, dayEnd, durationMinutes } = nextAvailableSlot.parse(input);
 
-      const params: calendar_v3.Params$Resource$Events$List = {
-        calendarId,
-        singleEvents: true,
-        orderBy: "startTime",
-        maxResults: 10,
-      };
+      const step = 10; // alinhamento de horários em multiples de 10 minutos para evitar minutos quebrados
+      const day: Interval = { start: toDate(dayStart), end: toDate(dayEnd) };
 
-      const parsedInput = listEventsSchema.parse(input);
-      if (parsedInput.startTime) {
-        params.timeMin = parsedInput.startTime;
-      }
-      if (parsedInput.endTime) {
-        params.timeMax = parsedInput.endTime;
-      }
+      // 1) Consulta free/busy
+      const fb = await calendar.freebusy.query({
+        requestBody: {
+          timeMin: day.start.toISOString(),  // RFC3339 com fuso ou Z
+          timeMax: day.end.toISOString(),
+          items: [{ id: calendarId }], // in future can search multiple calendars at once
+        },
+      }); // Docs: devsite "freebusy.query"
+      const raw = fb.data.calendars?.[calendarId]?.busy ?? [];
+      const busy: Interval[] = raw.map((b: any) => ({ start: toDate(b.start), end: toDate(b.end) }));
+      const free = invertToFree(mergeBusy(busy), day);
 
-      const response = await calendar.events.list(params);
-      const events = response.data.items ?? [];
-      if (events.length === 0) {
-        return "Horário disponível.";
+      // 2) Greedy "earliest fit"
+      const earliest = day.start;
+      const needMs = durationMinutes * 60_000;
+
+      for (const gap of free) {
+        let start = new Date(Math.max(gap.start.getTime(), earliest.getTime()));
+        start = ceilToStep(start, step); // alinhamento ao passo
+        const end = new Date(start.getTime() + needMs);
+        if (start >= gap.start && end <= gap.end) {
+          return `Disponível: ${start.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} → ${end.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}`;
+        }
       }
-      else {
-        return "Horário ocupado.";
-      }
+      return "Sem disponibilidade nesse período.";
     },
     {
-      name: "verifica_disponibilidade_agenda",
-      description: "Verifica disponibilidade na agenda no horário de startTime até endTime (ISO 8601).",
-      schema: listEventsSchema,
+      name: "encontra_horario_disponivel",
+    description:
+      "Busca e retorna o próximo horário disponível na agenda desde startDay até endDay (ISO 8601).",
+    schema: nextAvailableSlot,
     }
   );
 
   // --- Tool: List Events ----
-  const listaAgendamentos = tool(
+  const buscaAgendamentosID = tool(
     async (input, config) => {
       const ctx = resolveCalendar(config);
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId } = ctx;
 
-      const params: calendar_v3.Params$Resource$Events$List = {
-        calendarId,
-        singleEvents: true,
-        orderBy: "startTime",
-        maxResults: 10,
-      };
-
-      const parsedInput = listEventsSchema.parse(input);
-      if (parsedInput.startTime) {
-        params.timeMin = parsedInput.startTime;
-      }
-      if (parsedInput.endTime) {
-        params.timeMax = parsedInput.endTime;
-      }
-
-      const response = await calendar.events.list(params);
+      const response = await calendar.events.list(
+        {
+          calendarId,
+          singleEvents: true,
+          orderBy: "startTime",
+          maxResults: 10,
+          timeMin: input.timeStart,
+          timeMax: input.timeEnd,
+        }
+      );
       const events = response.data.items ?? [];
-      if (events.length === 0) {
+      if (events.length === 0)
         return "Nenhum evento encontrado.";
-      }
 
       const summary = events.map(formatEvent).join("\n");
       return `Encontrado ${events.length} evento(s):\n${summary}`;
     },
     {
-      name: "lista_agendamentos",
-      description: "Lista serviços agendados de startTime até endTime (ISO 8601).",
-      schema: listEventsSchema,
+      name: "busca_agendamentos_id",
+      description: "Lista serviços agendados e IDs desde timeStart até timeEnd (ISO 8601).",
+      schema: scheduleEventSchema,
     }
   );
 
@@ -172,13 +183,27 @@ export const createGoogleCalendarTools = () => {
     startTime: isoDateTimeString(
       "Início (ISO 8601, e.g., 2024-01-15T09:00:00)"
     ),
+    // TODO:
+    // Its better to have a duration instead of endTime!!!
     endTime: isoDateTimeString(
       "Término (ISO 8601, e.g., 2024-01-15T10:00:00)"
     ),
     customerName: z.string().min(3, "Nome do cliente é obrigatório").describe("Nome do Cliente"),
-    summary: z.string().min(5, "Descrição do serviço é obrigatória").describe("Nome do Serviço")
+    summary: z.string().min(5, "Descrição do serviço é obrigatória").describe("Nome do Serviço"),
     //description: z.string().optional().describe("Descrição opcional")
-  });
+  }).refine(
+    (data) => new Date(data.startTime) > new Date(),
+    {
+      message: "Horário de início deve ser no futuro",
+      path: ["startTime"]
+    }
+  ).refine(
+    (data) => new Date(data.endTime) > new Date(data.startTime),
+    {
+      message: "Horário de término deve ser após o horário de início",
+      path: ["endTime"]
+    }
+  );
 
   const criaAgendamento = tool(
     async (input, config) => {
@@ -188,13 +213,16 @@ export const createGoogleCalendarTools = () => {
 
       const parsed = createEventSchema.parse(input);
       const summary = parsed.summary + ` - ${parsed.customerName}`;
-      const event: calendar_v3.Schema$Event = {
-        summary,
-        start: { dateTime: parsed.startTime },
-        end: { dateTime: parsed.endTime },
-      };
-
-      const { data } = await calendar.events.insert({ calendarId, requestBody: event });
+      const { data } = await calendar.events.insert(
+        { 
+          calendarId, 
+          requestBody: {
+            summary,
+            start: { dateTime: parsed.startTime },
+            end: { dateTime: parsed.endTime },
+          }          
+        }
+      );
       return `Agendamento criado. ID: ${data.id ?? "(desconhecido)"}`;
     },
     {
@@ -236,7 +264,7 @@ export const createGoogleCalendarTools = () => {
     {
       name: "reagenda_servico",
       description:
-        "Reagenda um serviço existente pelo seu eventId (obtenha via lista_agendamentos), novos startTime e endTime (ISO).",
+        "Reagenda um serviço existente pelo seu eventId (obtenha via busca_eventos_id), novos startTime e endTime (ISO).",
       schema: rescheduleEventSchema,
     }
   );
@@ -253,16 +281,20 @@ export const createGoogleCalendarTools = () => {
       const { calendar, calendarId } = ctx;
 
       const parsed = cancelEventSchema.parse(input);
-      await calendar.events.delete({ calendarId, eventId: parsed.eventId });
+      await calendar.events.delete(
+        { calendarId, 
+          eventId: parsed.eventId 
+        }
+        );
       return `Agendamento ${parsed.eventId} cancelado.`;
     },
     {
       name: "cancela_agendamento",
       description:
-        "Cancela um evento existente pelo seu eventId (obtenha via lista_agendamentos).",
+        "Cancela um evento existente pelo seu eventId (obtenha via busca_eventos_id).",
       schema: cancelEventSchema,
     }
   );
 
-  return [verificaDisponibilidade, listaAgendamentos, criaAgendamento, reagendaServico, cancelaAgendamento];
+  return [encontraHorarioDisponivel, criaAgendamento, buscaAgendamentosID, reagendaServico, cancelaAgendamento];
 }

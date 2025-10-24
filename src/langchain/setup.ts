@@ -56,9 +56,9 @@ export const config: AppConfig = {
         temperature: parseFloat(env.MODEL_TEMPERATURE ?? "0.0"), // deterministic
     },
     modelCosts: { // default for gpt-4.1-nano
-        modelCostInput1M: parseFloat(env.MODEL_COST_INPUT_1M ?? "0.10"), 
-        modelCostOutput1M: parseFloat(env.MODEL_COST_OUTPUT_1M ?? "0.40"), 
-        modelCostInputCached1M: parseFloat(env.MODEL_COST_INPUT_CACHED_1M ?? "0.025"), 
+        modelCostInput1M: parseFloat(env.MODEL_COST_INPUT_1M_TOKENS ?? "0.10"), 
+        modelCostOutput1M: parseFloat(env.MODEL_COST_OUTPUT_1M_TOKENS ?? "0.40"), 
+        modelCostInputCached1M: parseFloat(env.MODEL_COST_INPUT_CACHED_1M_TOKENS ?? "0.025"), 
     },
     contextWindowLength: parseInt(env.CONTEXT_WINDOW_LENGTH ?? "10"), // last-N messages, 0=all
     agentCheckpointer: agentCheckpointer

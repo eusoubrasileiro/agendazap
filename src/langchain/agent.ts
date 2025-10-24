@@ -4,8 +4,9 @@ import { ChatOpenAI } from "@langchain/openai";               // Prebuilt agent 
 // import { type Runtime } from "@langchain/langgraph";  // maybe should use for type checking
 import * as z from "zod";
 import { config as appConfig} from "./setup";
-import { createGoogleCalendarTools } from "./calendar-tools";
+import { createGoogleCalendarTools } from "@langchain/calendar-tools/main";
 
+// Initialize Google Calendar tools
 const agentTools = createGoogleCalendarTools();
 
 // see setup.ts for params
