@@ -20,7 +20,7 @@ const parseIsoLikeString = (input: string): string => {
 const isoDateTimeString = (description: string) =>
   z
     .string()
-    .min(1, "Datetime é obrigatório")
+    .min(16, "Datetime é obrigatório")
     .describe(description)
     .transform((val, ctx) => {
       try {
@@ -175,9 +175,9 @@ export const createGoogleCalendarTools = () => {
     endTime: isoDateTimeString(
       "Término (ISO 8601, e.g., 2024-01-15T10:00:00)"
     ),
-    customerName: z.string().min(1, "Nome do cliente é obrigatório").describe("Nome do Cliente"),
-    summary: z.string().describe("Descrição: Nome do Serviço"),
-    description: z.string().optional().describe("Descrição opcional")
+    customerName: z.string().min(3, "Nome do cliente é obrigatório").describe("Nome do Cliente"),
+    summary: z.string().min(5, "Descrição do serviço é obrigatória").describe("Nome do Serviço")
+    //description: z.string().optional().describe("Descrição opcional")
   });
 
   const criaAgendamento = tool(
@@ -190,7 +190,6 @@ export const createGoogleCalendarTools = () => {
       const summary = parsed.summary + ` - ${parsed.customerName}`;
       const event: calendar_v3.Schema$Event = {
         summary,
-        description: parsed.description,
         start: { dateTime: parsed.startTime },
         end: { dateTime: parsed.endTime },
       };
@@ -208,7 +207,7 @@ export const createGoogleCalendarTools = () => {
 
   // --- Tool: Reagendar Agendamento ----
   const rescheduleEventSchema = z.object({
-    eventId: z.string().min(1, "eventId é obrigatório"),
+    eventId: z.string().min(26, "eventId é obrigatório"),
     startTime: isoDateTimeString(
       "Novo início (ISO 8601, e.g., 2024-01-15T09:30:00)"
     ),
@@ -244,7 +243,7 @@ export const createGoogleCalendarTools = () => {
 
   // --- Tool: Cancelar Agendamento ----
   const cancelEventSchema = z.object({
-    eventId: z.string().min(1, "eventId é obrigatório"),
+    eventId: z.string().min(26, "eventId é obrigatório"),
   });
 
   const cancelaAgendamento = tool(
