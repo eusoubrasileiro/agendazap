@@ -31,7 +31,7 @@ export function renderSystemPrompt(data: PromptData): string {
   const candidate = path.join(PROMPTS_DIR, `${slug}.njk`);
   const templateName = existsSync(candidate) ? `${slug}.njk` : "default.njk";
 
-  const nowISO = new Date().toISOString();
+  const now = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long", timeStyle: "short"}).format(new Date());
   return env.render(templateName, { ...data, nowISO });
 }
 
