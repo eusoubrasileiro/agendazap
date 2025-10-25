@@ -7,6 +7,7 @@ import { registerAgentRoutes } from "./routes/agent";
 import { registerGoogleOAuthRoutes } from "./routes/google-oauth";
 import { logger } from "./logger";
 import { loadAgentConfigsFromDisk } from "./storage/agents";
+import { loadTokenUsageFromDisk } from "./langchain/token-costs";
 
 export interface AgentConfig {
   systemPrompt: string;
@@ -27,6 +28,8 @@ export const agentConfigs = new Map<string, AgentConfig>();
 
 // Load persisted agent configurations from disk (dev store)
 loadAgentConfigsFromDisk(agentConfigs);
+// Load token usage totals (dev store)
+loadTokenUsageFromDisk();
 
 // Initialize Express app
 export const app = express();
@@ -61,6 +64,7 @@ export const server = app.listen(port, () => {
     `Register agent: POST ${BASE_URL}:${port}/api/agent/register`,
     `Chat with agent: POST ${BASE_URL}:${port}/api/agent/chat`,
     `Set agent calendar: POST ${BASE_URL}:${port}/api/agent/calendar`,
+    `Token costs summary: GET ${BASE_URL}:${port}/api/agent/token-costs?thread_id=<id>`,
     `Google OAuth start: GET ${BASE_URL}:${port}/api/google/connect`,
     `Google OAuth callback: GET ${BASE_URL}:${port}/api/google/callback`,
     `List calendars: GET ${BASE_URL}:${port}/api/google/calendar/list?userId=<id>`,

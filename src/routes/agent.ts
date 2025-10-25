@@ -1,11 +1,13 @@
 import type { Express } from "express";
-import { HumanMessage, AIMessage } from "@langchain/core/messages";
+import { HumanMessage, AIMessage, BaseMessage } from "@langchain/core/messages";
 
 import { agent } from "@langchain/agent";
 import { logger } from "logger";
 import type { AgentConfig } from "main";
 import { renderSystemPrompt } from "../prompt/engine";
 import { persistAgentConfigsToDisk } from "../storage/agents";
+import { config as appConfig } from "../langchain/setup";
+import { calculateSummaryAndCosts, addUsageFromMessages } from "@langchain/token-costs";
 
 export function registerAgentRoutes(
   app: Express,
@@ -148,6 +150,12 @@ export function registerAgentRoutes(
           configurable: { thread_id },
         },
       );
+      // Accumulate token usage from the live agent state where usage metadata exists
+      try {
+        addUsageFromMessages(thread_id, agentState.messages);
+      } catch (e) {
+        logger.warn("Failed to record token usage from agent state", { error: e });
+      }
       // Extract last message content
       const lastMessage = agentState.messages[agentState.messages.length - 1];
       const responseContent = AIMessage.isInstance(lastMessage) ? lastMessage.content : "";
@@ -226,6 +234,43 @@ export function registerAgentRoutes(
         thread_id: req.body?.thread_id,
       });
       res.status(500).json({ error: "Failed to update calendar selection" });
+    }
+  });
+
+  // Route 4: Token costs summary for a thread
+  app.get("/api/agent/token-costs", async (req, res) => {
+    try {
+      const thread_id = String(req.query.thread_id ?? "").trim();
+      if (!thread_id) {
+        return res.status(400).json({ error: "thread_id is required" });
+      }
+      // Pull accumulated usage totals captured during live invocations
+      const summary = calculateSummaryAndCosts(thread_id, appConfig.modelCosts);
+
+      res.status(200).json({
+        success: true,
+        thread_id,
+        totals: {
+          input_tokens: summary.inputTokens,
+          output_tokens: summary.outputTokens,
+          cached_input_tokens: summary.cachedInputTokens,
+          total_tokens: summary.totalTokens,
+        },
+        cost: {
+          input: summary.inputCost,
+          output: summary.outputCost,
+          cached_input: summary.cachedInputCost,
+          total: summary.totalCost,
+          currency: "USD",
+        },
+        model_costs_per_1m: appConfig.modelCosts,
+      });
+    } catch (error: any) {
+      logger.error(`Failed to compute token costs: ${error.message}`, {
+        error: error.stack,
+        thread_id: req.query?.thread_id,
+      });
+      res.status(500).json({ error: "Failed to compute token costs" });
     }
   });
 }

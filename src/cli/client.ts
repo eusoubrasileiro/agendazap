@@ -1,3 +1,4 @@
+// reserved: local calculator exists on the server route
 import "dotenv/config";
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -26,6 +27,29 @@ interface CalendarSummary {
   id: string;
   name: string;
   primary?: boolean;
+}
+
+interface TokenCostsResponse {
+  success: boolean;
+  thread_id: string;
+  totals: {
+    input_tokens: number;
+    output_tokens: number;
+    cached_input_tokens: number;
+    total_tokens: number;
+  };
+  cost: {
+    input: number;
+    output: number;
+    cached_input: number;
+    total: number;
+    currency: string;
+  };
+  model_costs_per_1m: {
+    modelCostInput1M: number;
+    modelCostOutput1M: number;
+    modelCostInputCached1M: number;
+  };
 }
 
 
@@ -296,6 +320,32 @@ const chatWithAgent = async () => {
       );
     }
   }
+
+  // show token costs summary after chat session ends
+  await showTokenCostsSummary();
+};
+
+const showTokenCostsSummary = async () => {
+  const threadId = ensureThreadId();
+  try {
+    const query = new URLSearchParams({ thread_id: threadId });
+    const data = await getJson<TokenCostsResponse>(
+      `/api/agent/token-costs?${query.toString()}`
+    );
+    console.log("\n=== Token Cost Execution Summary ===");
+    console.log(`Input tokens: ${data.totals.input_tokens}`);
+    console.log(`Output tokens: ${data.totals.output_tokens}`);
+    console.log(`Cached input tokens: ${data.totals.cached_input_tokens}`);
+    console.log(`Total tokens: ${data.totals.total_tokens}`);
+    console.log(
+      `Estimated cost: $${data.cost.total.toFixed(9)} (${data.cost.currency})`
+    );
+    console.log("========================\n");
+  } catch (error) {
+    console.error(
+      `\nFailed to fetch token costs: ${(error as Error).message || error}\n`
+    );
+  }
 };
 
 const startGoogleOAuth = async () => {
@@ -418,6 +468,7 @@ const main = async () => {
     | "chat"
     | "connect"
     | "calendar"
+    | "costs"
     | "status"
     | "exit";
 
@@ -429,6 +480,7 @@ const main = async () => {
     chat: chatWithAgent,
     connect: startGoogleOAuth,
     calendar: selectCalendar,
+    costs: showTokenCostsSummary,
     status: showStatus,
     exit: () => {
       console.log("\nBye!\n");
@@ -446,6 +498,7 @@ const main = async () => {
         { title: "Chat with agent", value: "chat" },
         { title: "Register Google OAuth", value: "connect" },
         { title: "Select Google calendar", value: "calendar" },
+        { title: "Show token costs summary", value: "costs" },
         { title: "Show status", value: "status" },
         { title: "Exit", value: "exit" },
       ],
