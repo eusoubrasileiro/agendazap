@@ -8,14 +8,13 @@ import { registerGoogleOAuthRoutes } from "./routes/google-oauth";
 import { logger } from "./logger";
 import { loadAgentConfigsFromDisk } from "./storage/agents";
 import { loadTokenUsageFromDisk } from "./langchain/token-costs";
+import type { Business } from "./lib/types";
 
 export interface AgentConfig {
   client_id: string;
   agent_id: string;
-  business_type: string;
-  business_name: string;
-  business_hours: string[];
-  services: string[];
+  business: Business; // Required going forward
+  // Calendar + auth linkage
   calendarId?: string;
   calendarName?: string;
   calendarPrimary?: boolean;

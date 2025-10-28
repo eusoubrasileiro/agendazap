@@ -4,6 +4,8 @@ import { HumanMessage, AIMessage, BaseMessage } from "@langchain/core/messages";
 import { agent } from "@langchain/agent";
 import { logger } from "logger";
 import type { AgentConfig } from "main";
+import type { Business } from "../lib/types";
+import { createNormalizedBusiness } from "../lib/data";
 import { renderSystemPrompt } from "../prompt/engine";
 import { persistAgentConfigsToDisk } from "../storage/agents";
 import { config as appConfig } from "../langchain/setup";
@@ -19,11 +21,8 @@ export function registerAgentRoutes(
       let {
         client_id,
         agent_id,
-        business_type,
-        business_name,
-        business_hours,
-        services,
-      } = req.body;
+        business: businessInput,
+      } = req.body ?? {};
 
       // Validation
       if (!client_id || typeof client_id !== "string" || client_id.trim() === "") {
@@ -32,43 +31,21 @@ export function registerAgentRoutes(
       if (!agent_id || typeof agent_id !== "string" || agent_id.trim() === "") {
         return res.status(400).json({ error: "agent_id is required" });
       }
-      if (!business_type || typeof business_type !== "string" || business_type.trim() === "") {
-        return res.status(400).json({ error: "business_type is required" });
-      }
-      if (!business_name || typeof business_name !== "string" || business_name.trim() === "") {
-        return res.status(400).json({ error: "business_name is required" });
-      }
-      // Set default business_hours if not provided
-      if (!business_hours) {
-        business_hours = ["segunda à sexta feira das 9:00 às 18:00"];
-      }
-      if (!Array.isArray(business_hours)) {
-        return res.status(400).json({ error: "business_hours must be an array" });
-      }
-      if (business_hours.length === 0) {
-        return res.status(400).json({ error: "business_hours must contain at least one entry" });
-      }
-      if (!services) {
-        return res.status(400).json({ error: "services is required" });
-      }
-      if (!Array.isArray(services)) {
-        return res.status(400).json({ error: "services must be an array" });
-      }
-      if (services.length === 0) {
-        return res.status(400).json({ error: "services must contain at least one service" });
-      }
-
-      // Generate thread_id
+      // New structured shape: body.business (required)
+      let business: Business | undefined;
       const thread_id = `${client_id}-${agent_id}`;
+      // Validate + normalize via Zod helper
+      try {
+        business = createNormalizedBusiness(businessInput as Partial<Business>, thread_id);
+      } catch (e) {
+        return res.status(400).json({ error: (e as Error).message });
+      }
 
       // Store configuration - to replace with postgres in future
       agentConfigs.set(thread_id, {
         client_id,
         agent_id,
-        business_type,
-        business_name,
-        business_hours,
-        services,
+        business,
         calendarId: undefined,
         calendarName: undefined,
         calendarPrimary: undefined,
@@ -130,12 +107,8 @@ export function registerAgentRoutes(
       }
 
       // Re-render system prompt at call time so date stays fresh
-      const freshSystemPrompt = renderSystemPrompt({
-        business_name: config.business_name,
-        business_type: config.business_type,
-        business_hours: config.business_hours,
-        services: config.services,
-      });
+      const biz = config.business as Business;
+      const freshSystemPrompt = renderSystemPrompt(biz);
 
       // Invoke agent with the fresh system prompt
       const agentState = await agent.invoke(

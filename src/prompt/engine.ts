@@ -2,6 +2,7 @@ import nunjucks from "nunjucks";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { DateTime } from "luxon";
+import type { Business } from "../lib/types";
 
 const PROMPTS_DIR = path.resolve(process.cwd(), "prompts");
 
@@ -20,19 +21,30 @@ function slugify(input: string): string {
     .replace(/(^-|-$)/g, "");
 }
 
-export type PromptData = {
-  business_name: string;
-  business_type: string;
-  business_hours: string[];
-  services: string[];
-};
-
-export function renderSystemPrompt(data: PromptData): string {
-  const slug = slugify(data.business_type);
+export function renderSystemPrompt(business: Business): string {
+  const slug = slugify(business.businessType);
   const candidate = path.join(PROMPTS_DIR, `${slug}.njk`);
   const templateName = existsSync(candidate) ? `${slug}.njk` : "default.njk";
   // only the date is relevant for scheduling, this must be updated daily
   const now = DateTime.now().setLocale("pt-BR").toLocaleString(DateTime.DATE_FULL);
-  return env.render(templateName, { ...data, now });
+  // Map Business to template variables expected by njk files
+  const business_hours = (() => {
+    const hours = business.businessHours;
+    const days = Array.isArray(hours.days) ? hours.days.join(", ") : String(hours.days ?? "");
+    const base = `Dias: ${days} | Horário: ${hours.start}–${hours.end}`;
+    const lb = hours.launchBreak ? ` | Intervalo: ${hours.launchBreak.start}–${hours.launchBreak.end}` : "";
+    return [base + lb];
+  })();
+  const services = (business.services ?? []).map((s) =>
+    [s.name, s.duration ? `(${s.duration} minutos` : undefined, s.price != null ? `R$${s.price})` : s.duration ? ")" : undefined]
+      .filter(Boolean)
+      .join(" ")
+  );
+  return env.render(templateName, {
+    business_name: business.name,
+    business_type: business.businessType,
+    business_hours,
+    services,
+    now,
+  });
 }
-

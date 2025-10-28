@@ -4,14 +4,13 @@ import "dotenv/config";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import prompts, { type PromptObject } from "prompts";
+import type { Business, Service } from "../lib/types";
+import { businessTypePresets, defaultBusinessHours, defaultBusinessType, defaultServiceDuration } from "../lib/data";
 
 interface RegisterPayload {
   client_id: string;
   agent_id: string;
-  business_type: string;
-  business_name: string;
-  business_hours: string[];
-  services: string[];
+  business: Business;
 }
 
 interface RegisterResponse {
@@ -60,10 +59,6 @@ const API_BASE_URL =
 const defaults = {
   client_id: process.env.CLIENT_ID ?? "demo-client",
   agent_id: process.env.AGENT_ID ?? "calendar-01",
-  business_type: "salao de beleza",
-  business_name: "Espaco Elegance",
-  business_hours: "segunda a sabado das 09:00 as 18:00",
-  services: "Corte de cabelo, Manicure, Pedicure, Design de sobrancelhas",
   userId: process.env.DEFAULT_USER_ID ?? "demo-user",
 };
 
@@ -213,13 +208,11 @@ const showStatus = () => {
 };
 
 const registerAgent = async () => {
-  const answers = await ask<{
+  // Step 1: Ask IDs and business type
+  const ids = await ask<{
     client_id: string;
     agent_id: string;
     business_type: string;
-    business_name: string;
-    business_hours: string;
-    services: string;
   }>([
     {
       type: "text",
@@ -236,38 +229,71 @@ const registerAgent = async () => {
     {
       type: "text",
       name: "business_type",
-      message: "Business type",
-      initial: defaults.business_type,
-    },
-    {
-      type: "text",
-      name: "business_name",
-      message: "Business name",
-      initial: defaults.business_name,
-    },
-    {
-      type: "text",
-      name: "business_hours",
-      message: "Business hours (comma separated)",
-      initial: defaults.business_hours,
-    },
-    {
-      type: "text",
-      name: "services",
-      message: "Services (comma separated)",
-      initial: defaults.services,
+      message: "Business type (salão|barbearia|quadra)",
+      initial: defaultBusinessType,
     },
   ]);
 
-  if (!answers) return;
+  if (!ids) return;
+
+  const normalizeType = (v: string) => {
+    const t = (v || "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+    if (t === "salao") return "salão";
+    if (t === "barbearia") return "barbearia";
+    if (t === "quadra") return "quadra";
+    return v as string;
+  };
+
+  const businessType = normalizeType(ids.business_type) as Business["businessType"];
+
+  let services: Service[] = [];
+  let defaultName = "";
+
+  if (businessType === "salão") {
+    // Use preset for salon
+    services = businessTypePresets.salon.services.map((s) => ({
+      // id omitted (server assigns), active defaulted by Zod
+      name: s.name,
+      duration: s.duration,
+      price: s.price,
+    }));
+    defaultName = businessTypePresets.salon.name;
+  } else {
+    const svcAnswer = await ask<{ services: string }>({
+      type: "text",
+      name: "services",
+      message: "Services (comma separated)",
+      initial: "",
+    });
+    if (!svcAnswer) return;
+    services = parseList(svcAnswer.services).map((name) => ({
+      name,
+      duration: defaultServiceDuration,
+    }));
+  }
+
+  // Step 2: Ask for business name (pre-fill from presets when available)
+  const nameAnswer = await ask<{ business_name: string }>({
+    type: "text",
+    name: "business_name",
+    message: "Business name",
+    initial: defaultName,
+  });
+  if (!nameAnswer) return;
+
+  const business: Business = {
+    id: `${ids.client_id}-${ids.agent_id}`,
+    name: nameAnswer.business_name,
+    businessType,
+    businessHours: defaultBusinessHours(),
+    services,
+    integrations: { googleCalendar: { connected: false } },
+  };
 
   const payload: RegisterPayload = {
-    client_id: answers.client_id,
-    agent_id: answers.agent_id,
-    business_type: answers.business_type,
-    business_name: answers.business_name,
-    business_hours: parseList(answers.business_hours),
-    services: parseList(answers.services),
+    client_id: ids.client_id,
+    agent_id: ids.agent_id,
+    business,
   };
 
   const response = await postJson<RegisterResponse>(
