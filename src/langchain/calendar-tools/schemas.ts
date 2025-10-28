@@ -44,50 +44,97 @@ const isoDateString = (description: string) =>
 // how to structure each argument. Put examples directly in the param descriptions
 export const nextAvailableSlot = z.object({
   dayStart: isoDateString(
-    "Início (Data ISO 8601, e.g., 2025-08-15)"
+    "Início (Data, e.g., 2025-08-15)"
   ),
   dayEnd: isoDateString(
-    "Término (Data ISO 8601, e.g., 2025-08-16)"
+    "Término (Data, e.g., 2025-08-16)"
   ).optional(),
   durationMinutes: z.number().int().positive().describe("Duração do serviço em minutos (ex: 40)"),
 });
 
-export const scheduleEventSchema = z.object({
-  timeStart: isoDateTimeString( // concise-short is better for tool usage
-    "Início (ISO 8601 format, e.g., 2024-01-15T09:00:00)"
-  ).refine((val) => DateTime.fromISO(val, { zone: ZONE }) < DateTime.now().setZone(ZONE), {
-    message: "Horário de início deve ser no futuro, agora é " + DateTime.now().setZone(ZONE).toLocaleString(DateTime.DATETIME_SHORT),
-  }),
-  timeEnd: isoDateTimeString(
-    "Término (ISO 8601 format, e.g., 2024-01-15T17:00:00)"
-  )}
-);
-
   // --- Tool: Criar Agendamento ----
 export const createEventSchema = z.object({
     startTime: isoDateTimeString(
-      "Início (ISO 8601, e.g., 2024-01-15T09:00:00)"
-    ).refine((val) => DateTime.fromISO(val, { zone: ZONE }) < DateTime.now().setZone(ZONE), {
-      message: "Horário de início deve ser após agora, que é " + DateTime.now().setZone(ZONE).toLocaleString(DateTime.DATETIME_SHORT),
-    }),
+      "Início (ISO 8601, e.g., 2024-01-15T09:00:00)"      
+    ).refine(       
+      // check what must be true, the predicate
+      // refine is true if date > now, if not! hence message is shown
+      (val) => DateTime.fromISO(val, { zone: ZONE }) > DateTime.now().setZone(ZONE), 
+      {
+      message: 
+        "Horário de início deve ser no futuro; agora é " + 
+        DateTime.now().setZone(ZONE).toLocaleString(DateTime.DATETIME_SHORT),
+      }
+    ),
     durationMinutes: z.number().int().positive().describe("Duração em minutos, ex: 60"),
     clientName: z.string().min(3, "Nome do cliente é obrigatório").describe("Nome do Cliente"),
     summary: z.string().min(5, "Descrição do serviço é obrigatória").describe("Nome do Serviço"),
     //description: z.string().optional().describe("Descrição opcional")
 });  
 
+// --- Tool: buscaAgendamentosID ----
+export const scheduleEventSchema = z
+  .object({
+    timeStart: isoDateTimeString(
+      "Início (ISO 8601, e.g., 2024-01-15T09:00:00)"
+    ).refine(
+      // check what must be true, the predicate
+      (val) => DateTime.fromISO(val, { zone: ZONE }) > DateTime.now().setZone(ZONE),
+      {
+        message:
+          "Horário de início deve ser no futuro; agora é " +
+          DateTime.now().setZone(ZONE).toLocaleString(DateTime.DATETIME_SHORT),
+      }
+    ),
+    timeEnd: isoDateTimeString(
+      "Término (ISO 8601, e.g., 2024-01-15T17:00:00)"
+    ),
+  })
+  .superRefine((obj, ctx) => {
+    const start = DateTime.fromISO(obj.timeStart).setZone(ZONE);
+    const end = DateTime.fromISO(obj.timeEnd).setZone(ZONE);
+    if (end <= start) { // check what is wrong
+      ctx.addIssue({
+        path: ["timeEnd"],
+        code: z.ZodIssueCode.custom,
+        message: "Término deve ser depois do início",
+      });
+    }
+  });
+
+
+// --- Tool: Reagendar Agendamento ----
+export const rescheduleEventSchema = z
+  .object({
+    ID: z.string().min(26, "ID é obrigatório"),
+    startTime: isoDateTimeString(
+      "Novo início (ISO 8601, e.g., 2024-01-15T09:30:00)"
+    ).refine(
+      // check what must be true, the predicate
+      (val) => DateTime.fromISO(val, { zone: ZONE }) > DateTime.now().setZone(ZONE),
+      {
+        message:
+          "Horário de início deve ser no futuro; agora é " +
+          DateTime.now().setZone(ZONE).toLocaleString(DateTime.DATETIME_SHORT),
+      }
+    ),
+    endTime: isoDateTimeString(
+      "Novo término (ISO 8601, e.g., 2024-01-15T10:30:00)"
+    ),
+  })
+  .superRefine((obj, ctx) => {
+    const start = DateTime.fromISO(obj.startTime).setZone(ZONE);
+    const end = DateTime.fromISO(obj.endTime).setZone(ZONE);
+    if (end <= start) { // check what is wrong
+      ctx.addIssue({
+        path: ["endTime"],
+        code: z.ZodIssueCode.custom,
+        message: "Término deve ser depois do início",
+      });
+    }
+  });
+
 // --- Tool: Cancelar Agendamento ----
 export const cancelEventSchema = z.object({
     ID: z.string().min(26, "ID é obrigatório"),
-});
-
-// --- Tool: Reagendar Agendamento ----
-export const rescheduleEventSchema = z.object({
-    ID: z.string().min(26, "ID é obrigatório"),
-    startTime: isoDateTimeString(
-        "Novo início (ISO 8601, e.g., 2024-01-15T09:30:00)"
-    ),
-    endTime: isoDateTimeString(
-        "Novo término (ISO 8601, e.g., 2024-01-15T10:30:00)"
-    ),
 });

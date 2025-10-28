@@ -26,7 +26,7 @@ export const parseDateLikeString = (input: string): string => {
   // Strict YYYY-MM-DD validation via Luxon
   const dt = DateTime.fromISO(trimmed, { zone: ZONE });
   if (!dt.isValid || !( /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ))
-    throw new Error(`ISO 8601 date string Inválida!: "${input}"`);
+    throw new Error(`Date string Inválida!: "${input}"`);
   return dt.toFormat("yyyy-LL-dd");
 };
 
