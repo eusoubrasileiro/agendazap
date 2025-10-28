@@ -1,164 +1,18 @@
 import { tool } from "@langchain/core/tools";
-import { z } from "zod";
-import { type calendar_v3 } from "googleapis";
-import { getGoogleCalendarClient } from "@routes/google-oauth";
-import { logger } from "logger";
 import { DateTime } from "luxon";
 import { Interval, invertToFree, mergeBusy, toDate, ceilToStep } from "./free-slots";
-import type { AgentConfig } from "../../lib/types";
-
-// Single source of truth for local business timezone
-const ZONE = "America/Sao_Paulo";
-
-// Resolver registry to fetch AgentConfig by id without importing server modules
-let resolveAgentConfig: ((id: string) => AgentConfig | undefined) | null = null;
-export function registerAgentConfigResolver(fn: (id: string) => AgentConfig | undefined) {
-  resolveAgentConfig = fn;
-}
-
-const parseIsoDateTimeString = (input: string): string => {
-  const dt = DateTime.fromISO(input.trim(), { zone: ZONE });
-  if (!dt.isValid) throw new Error(`ISO 8601 string Inválida!: "${input}"`);
-  // Normalize to UTC for API calls and storage
-  return dt.toUTC().toISO();
-};
-
-// Parse a YYYY-MM-DD date, keep only the date component, and re-emit as YYYY-MM-DD.
-const parseDateLikeString = (input: string): string => {
-  const trimmed = input.trim();
-  // Strict YYYY-MM-DD validation via Luxon
-  const dt = DateTime.fromISO(trimmed, { zone: ZONE });
-  if (!dt.isValid || !( /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ))
-    throw new Error(`ISO 8601 date string Inválida!: "${input}"`);
-  return dt.toFormat("yyyy-LL-dd");
-};
-
-// Helpers to compute local day boundaries in the business timezone
-const startOfDay = (ymd: string) =>
-  DateTime.fromISO(ymd, { zone: ZONE }).startOf("day");
-const setBusinessStart = (dt: DateTime, hour: number) =>
-  dt.set({ hour, minute: 0, second: 0, millisecond: 0 });
-const setBusinessEnd = (dt: DateTime, hour: number) =>
-  dt.set({ hour, minute: 0, second: 0, millisecond: 0 });
-
-
-const isoDateTimeString = (description: string) =>
-  z
-    .string()
-    .min(16, "Datetime é obrigatório")
-    .describe(description)
-    .transform((val, ctx) => {
-      try {
-        return parseIsoDateTimeString(val.trim());
-      } catch (error) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: (error as Error).message,
-        });
-        return z.NEVER;
-      }
-    });
-
-const isoDateString = (description: string) =>
-  z
-    .string()
-    .min(8, "Data é obrigatório")
-    .describe(description)
-    .transform((val, ctx) => {
-      try {
-        return parseDateLikeString(val.trim());
-      } catch (error) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: (error as Error).message,
-        });
-        return z.NEVER;
-      }
-    });
-
-// OpenAI’s guides (and Azure’s) explicitly say to add clear descriptions.
-// including format hints and examples—so the model knows when to use the tool and 
-// how to structure each argument. Put examples directly in the param descriptions
-const nextAvailableSlot = z.object({
-  dayStart: isoDateString(
-    "Início (Data ISO 8601, e.g., 2025-08-15)"
-  ),
-  dayEnd: isoDateString(
-    "Término (Data ISO 8601, e.g., 2025-08-16)"
-  ).optional(),
-  durationMinutes: z.number().int().positive().describe("Duração do serviço em minutos (ex: 40)"),
-});
-
-const scheduleEventSchema = z.object({
-  timeStart: isoDateTimeString( // concise-short is better for tool usage
-    "Início (ISO 8601 format, e.g., 2024-01-15T09:00:00)"
-  ).refine((val) => DateTime.fromISO(val, { zone: ZONE }) > DateTime.now().setZone(ZONE), {
-    message: "Horário de início deve ser no futuro",
-  }),
-  timeEnd: isoDateTimeString(
-    "Término (ISO 8601 format, e.g., 2024-01-15T17:00:00)"
-  )}
-);
+import { scheduleEventSchema, nextAvailableSlot, createEventSchema, rescheduleEventSchema, cancelEventSchema } from "./schemas";
+import { resolveToolContext, startOfDay, setBusinessStart, setBusinessEnd, formatEvent, ZONE } from "./utils";
+export { registerAgentConfigResolver } from "./utils";
 
 export const createGoogleCalendarTools = () => {
-
-  // --- Tool: List Events ----
-  // Helper to format a Google Calendar event (without timezone suffixes)
-  const compactDateTime = (s?: string | null): string => {
-    if (!s) return "?";
-    // Keep date-only values (YYYY-MM-DD) as-is
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-    // Extract YYYY-MM-DD and HH:MM:SS, drop fractional seconds and timezone
-    const m = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})/);
-    if (m) return `${m[1]}T${m[2]}`;
-    return s; // fallback when format is unexpected
-  };
-
-  function formatEvent(event: calendar_v3.Schema$Event): string {
-    const summary = event.summary || "(no title)";
-    const start = compactDateTime(event.start?.dateTime || event.start?.date);
-    const end = compactDateTime(event.end?.dateTime || event.end?.date);
-    return `- ${summary} - ID - ${event.id} - (${start} → ${end})`;
-  }
-
-  // DRY helper to resolve Google Calendar client + selected calendar
-  function resolveCalendar(config: any):
-    | { calendar: calendar_v3.Calendar; calendarId: string }
-    | { error: string } {
-    const agentConfigId = config.context?.agent_config_id as string | undefined;
-    if (!agentConfigId) {
-      return { error: "Nenhum agent_config_id no contexto. Registre o agente novamente." };
-    }
-    if (!resolveAgentConfig) {
-      return { error: "Resolver de AgentConfig não configurado no servidor." };
-    }
-    const cfg = resolveAgentConfig(agentConfigId);
-    if (!cfg) {
-      return { error: "Configuração do agente não encontrada. Registre o agente novamente." };
-    }
-    const owner_id = cfg.owner_id;
-    const calendarId = cfg.business?.integrations?.googleCalendar?.calendarId as string | undefined;
-    if (!calendarId) {
-      return { error: "Nenhum calendário selecionado. Utilize o cliente para escolher um calendário." };
-    }
-    try {
-      const calendar = getGoogleCalendarClient(owner_id);
-      return { calendar, calendarId };
-    } catch (error) {
-      logger.error(`Falha ao obter cliente do Google Calendar: ${(error as Error).message}`, {
-        error,
-        agentConfigId,
-      });
-      return { error: "Não foi possível acessar o Google Calendar. Revise a conexão OAuth." };
-    }
-  }
 
   // --- Tool: Check Availability ----
   // TODO:
   // 1. use ctx to get working hours from context/config
   const proximosHorariosDisponiveis = tool(
     async (input, config) => {
-      const ctx = resolveCalendar(config);
+      const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId } = ctx;
       const endOfBusinessHours = 18; // TODO get from config
@@ -260,7 +114,7 @@ export const createGoogleCalendarTools = () => {
   // --- Tool: List Events ----
   const buscaAgendamentosID = tool(
     async (input, config) => {
-      const ctx = resolveCalendar(config);
+      const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId } = ctx;
       const parsed = scheduleEventSchema.parse(input);
@@ -291,22 +145,11 @@ export const createGoogleCalendarTools = () => {
     }
   );
 
-  // --- Tool: Criar Agendamento ----
-  const createEventSchema = z.object({    
-    startTime: isoDateTimeString(
-      "Início (ISO 8601, e.g., 2024-01-15T09:00:00)"
-    ),
-    durationMinutes: z.number().int().positive().describe("Duração em minutos, ex: 60"),
-    clientName: z.string().min(3, "Nome do cliente é obrigatório").describe("Nome do Cliente"),
-    summary: z.string().min(5, "Descrição do serviço é obrigatória").describe("Nome do Serviço"),
-    //description: z.string().optional().describe("Descrição opcional")
-  });  
-
   const criaAgendamento = tool(
     async (input, config) => {
-      const ctx = resolveCalendar(config);
+      const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId } = ctx;
+      const { calendar, calendarId, costumerId } = ctx;
 
       const parsed = createEventSchema.parse(input);
       const summary = parsed.summary + ` - ${parsed.clientName}`;
@@ -333,6 +176,7 @@ export const createGoogleCalendarTools = () => {
             // Provide UTC instants for absolute scheduling
             start: { dateTime: startDT.toUTC().toISO() },
             end: { dateTime: endDT.toUTC().toISO() },
+            extendedProperties: { private: { costumer_id: costumerId } },
           }          
         }
       );
@@ -346,27 +190,23 @@ export const createGoogleCalendarTools = () => {
     }
   );
 
-  // --- Tool: Reagendar Agendamento ----
-  const rescheduleEventSchema = z.object({
-    ID: z.string().min(26, "ID é obrigatório"),
-    startTime: isoDateTimeString(
-      "Novo início (ISO 8601, e.g., 2024-01-15T09:30:00)"
-    ),
-    endTime: isoDateTimeString(
-      "Novo término (ISO 8601, e.g., 2024-01-15T10:30:00)"
-    ),
-  });
 
   const reagendaServico = tool(
     async (input, config) => {
-      const ctx = resolveCalendar(config);
+      const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId } = ctx;
+      const { calendar, calendarId, costumerId } = ctx;
 
       const parsed = rescheduleEventSchema.parse(input);
       // Compute time range in the business timezone
       const startDT = DateTime.fromISO(parsed.startTime).setZone(ZONE);
       const endDT = DateTime.fromISO(parsed.endTime).setZone(ZONE);
+      // Permission check: verify event ownership matches current costumer
+      const ev = await calendar.events.get({ calendarId, eventId: parsed.ID });
+      const ownerProp = ev.data.extendedProperties?.private?.["costumer_id"] as string | undefined;
+      if (!ownerProp || ownerProp !== costumerId) {
+        return "Operação não permitida: este agendamento não pertence a este costumer_id.";
+      }
       await calendar.events.update({
         calendarId,
         eventId: parsed.ID,
@@ -385,18 +225,25 @@ export const createGoogleCalendarTools = () => {
     }
   );
 
-  // --- Tool: Cancelar Agendamento ----
-  const cancelEventSchema = z.object({
-    ID: z.string().min(26, "ID é obrigatório"),
-  });
 
   const cancelaAgendamento = tool(
     async (input, config) => {
-      const ctx = resolveCalendar(config);
+      const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId } = ctx;
+      const { calendar, calendarId, costumerId } = ctx;
 
       const parsed = cancelEventSchema.parse(input);
+      // Permission check: verify event ownership matches current costumer
+      try {
+        const ev = await calendar.events.get({ calendarId, eventId: parsed.ID });
+        const ownerProp = ev.data.extendedProperties?.private?.["costumer_id"] as string | undefined;
+        if (!ownerProp || ownerProp !== costumerId) {
+          return "Operação não permitida: este agendamento não pertence a este costumer_id.";
+        }
+      } catch (e) {
+        // If get fails, propagate a clean error
+        return "Falha ao localizar o agendamento pelo ID informado.";
+      }
       await calendar.events.delete(
         { 
           calendarId, 

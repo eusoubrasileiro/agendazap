@@ -1,0 +1,95 @@
+import { DateTime } from "luxon";
+import type { AgentConfig } from "../../lib/types";
+import { type calendar_v3 } from "googleapis";
+import { getGoogleCalendarClient } from "@routes/google-oauth";
+import { logger } from "logger";
+
+// Single source of truth for local business timezone
+export const ZONE = "America/Sao_Paulo";
+
+// Resolver registry to fetch AgentConfig by id without importing server modules
+let resolveAgentConfig: ((id: string) => AgentConfig | undefined) | null = null;
+export function registerAgentConfigResolver(fn: (id: string) => AgentConfig | undefined) {
+  resolveAgentConfig = fn;
+}
+
+export const parseIsoDateTimeString = (input: string): string => {
+  const dt = DateTime.fromISO(input.trim(), { zone: ZONE });
+  if (!dt.isValid) throw new Error(`ISO 8601 string Inválida!: "${input}"`);
+  // Normalize to UTC for API calls and storage
+  return dt.toUTC().toISO();
+};
+
+// Parse a YYYY-MM-DD date, keep only the date component, and re-emit as YYYY-MM-DD.
+export const parseDateLikeString = (input: string): string => {
+  const trimmed = input.trim();
+  // Strict YYYY-MM-DD validation via Luxon
+  const dt = DateTime.fromISO(trimmed, { zone: ZONE });
+  if (!dt.isValid || !( /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ))
+    throw new Error(`ISO 8601 date string Inválida!: "${input}"`);
+  return dt.toFormat("yyyy-LL-dd");
+};
+
+// Helpers to compute local day boundaries in the business timezone
+export const startOfDay = (ymd: string) =>
+  DateTime.fromISO(ymd, { zone: ZONE }).startOf("day");
+export const setBusinessStart = (dt: DateTime, hour: number) =>
+  dt.set({ hour, minute: 0, second: 0, millisecond: 0 });
+export const setBusinessEnd = (dt: DateTime, hour: number) =>
+  dt.set({ hour, minute: 0, second: 0, millisecond: 0 });
+
+
+// --- Tool: List Events ----
+// Helper to format a Google Calendar event (without timezone suffixes)
+const compactDateTime = (s?: string | null): string => {
+    if (!s) return "?";
+    // Keep date-only values (YYYY-MM-DD) as-is
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    // Extract YYYY-MM-DD and HH:MM:SS, drop fractional seconds and timezone
+    const m = s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})/);
+    if (m) return `${m[1]}T${m[2]}`;
+    return s; // fallback when format is unexpected
+};
+
+export function formatEvent(event: calendar_v3.Schema$Event): string {
+  const summary = event.summary || "(no title)";
+  const start = compactDateTime(event.start?.dateTime || event.start?.date);
+  const end = compactDateTime(event.end?.dateTime || event.end?.date);
+  return `- ${summary} - ID - ${event.id} - (${start} → ${end})`;
+}
+
+// DRY helper to resolve Google Calendar client + selected calendar + caller id
+export function resolveToolContext(config: any):
+    | { calendar: calendar_v3.Calendar; calendarId: string; costumerId: string }
+    | { error: string } {
+    const agentConfigId = config.context?.agent_config_id as string | undefined;
+    if (!agentConfigId) {
+        return { error: "Nenhum agent_config_id no contexto. Registre o agente novamente." };
+    }
+    if (!resolveAgentConfig) {
+        return { error: "Resolver de AgentConfig não configurado no servidor." };
+    }
+    const costumerId = config.context?.costumer_id as string | undefined;
+    if (!costumerId || !costumerId.trim()) {
+        return { error: "Nenhum costumer_id no contexto. Informe o cliente chamador." };
+    }
+    const cfg = resolveAgentConfig(agentConfigId);
+    if (!cfg) {
+        return { error: "Configuração do agente não encontrada. Registre o agente novamente." };
+    }
+    const owner_id = cfg.owner_id;
+    const calendarId = cfg.business?.integrations?.googleCalendar?.calendarId as string | undefined;
+    if (!calendarId) {
+        return { error: "Nenhum calendário selecionado. Utilize o cliente para escolher um calendário." };
+    }
+    try {
+        const calendar = getGoogleCalendarClient(owner_id);
+        return { calendar, calendarId, costumerId };
+    } catch (error) {
+        logger.error(`Falha ao obter cliente do Google Calendar: ${(error as Error).message}`, {
+        error,
+        agentConfigId,
+        });
+        return { error: "Não foi possível acessar o Google Calendar. Revise a conexão OAuth." };
+    }
+}
