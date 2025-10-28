@@ -3,24 +3,36 @@ import { z } from "zod";
 import { type calendar_v3 } from "googleapis";
 import { getGoogleCalendarClient } from "@routes/google-oauth";
 import { logger } from "logger";
+import { DateTime } from "luxon";
 import { Interval, invertToFree, mergeBusy, toDate, ceilToStep } from "./free-slots";
-import e from "cors";
+
+// Single source of truth for local business timezone
+const ZONE = "America/Sao_Paulo";
 
 const parseIsoDateTimeString = (input: string): string => {
-  const parsed = new Date(input.trim());
-  if (Number.isNaN(parsed.getTime()))
-    throw new Error(`ISO 8601 string Inválida!: "${input}"`);
-  return parsed.toISOString();
+  const dt = DateTime.fromISO(input.trim(), { zone: ZONE });
+  if (!dt.isValid) throw new Error(`ISO 8601 string Inválida!: "${input}"`);
+  // Normalize to UTC for API calls and storage
+  return dt.toUTC().toISO();
 };
 
-// Parse only the date part and normalise to YYYY-MM-DD without timezone shifts.
+// Parse a YYYY-MM-DD date, keep only the date component, and re-emit as YYYY-MM-DD.
 const parseDateLikeString = (input: string): string => {
-  const parsed = new Date(input.trim());
-  if (isNaN(parsed.getTime()))
-    throw new Error(`ISO 8601 date string Inválida!: "${input}"`);  
-  // Return only the date part in YYYY-MM-DD format not ISO
-  return parsed.toString().slice(0, 10);
+  const trimmed = input.trim();
+  // Strict YYYY-MM-DD validation via Luxon
+  const dt = DateTime.fromISO(trimmed, { zone: ZONE });
+  if (!dt.isValid || !( /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ))
+    throw new Error(`ISO 8601 date string Inválida!: "${input}"`);
+  return dt.toFormat("yyyy-LL-dd");
 };
+
+// Helpers to compute local day boundaries in the business timezone
+const startOfDay = (ymd: string) =>
+  DateTime.fromISO(ymd, { zone: ZONE }).startOf("day");
+const setBusinessStart = (dt: DateTime, hour: number) =>
+  dt.set({ hour, minute: 0, second: 0, millisecond: 0 });
+const setBusinessEnd = (dt: DateTime, hour: number) =>
+  dt.set({ hour, minute: 0, second: 0, millisecond: 0 });
 
 
 const isoDateTimeString = (description: string) =>
@@ -73,7 +85,9 @@ const nextAvailableSlot = z.object({
 const scheduleEventSchema = z.object({
   timeStart: isoDateTimeString( // concise-short is better for tool usage
     "Início (ISO 8601 format, e.g., 2024-01-15T09:00:00)"
-  ),
+  ).refine((val) => DateTime.fromISO(val, { zone: ZONE }) > DateTime.now().setZone(ZONE), {
+    message: "Horário de início deve ser no futuro",
+  }),
   timeEnd: isoDateTimeString(
     "Término (ISO 8601 format, e.g., 2024-01-15T17:00:00)"
   )}
@@ -126,51 +140,48 @@ export const createGoogleCalendarTools = () => {
 
   // --- Tool: Check Availability ----
   // TODO:
-  // 1. use ctx to get working hours
-  // 2. reject dayStart / dayEnd outside working hours
-  // 3. modify dayStart to be max(dayStart, now)
+  // 1. use ctx to get working hours from context/config
   const proximosHorariosDisponiveis = tool(
     async (input, config) => {
       const ctx = resolveCalendar(config);
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId } = ctx;
-      const endOfBusinessHours = 18; // 18:00 hrs - TODO get from config
-      const startOfBusinessHours = 9; // 09:00 hrs
-      const now = new Date(); // current local time
+      const endOfBusinessHours = 18; // TODO get from config
+      const startOfBusinessHours = 9; // TODO get from config
+      const now = DateTime.now().setZone(ZONE);
       let { dayStart, dayEnd, durationMinutes } = nextAvailableSlot.parse(input);
-      let startTime = new Date(dayStart); // ISO string to Date
-      let endTime: Date;
-      
-      // in case dayEnd is not provided (undefined) + dayStart is today > business hours ended
-      if(!dayEnd && 
-          startTime.getDate() == now.getDate() && 
-          now.getHours() >= endOfBusinessHours){
+
+      // Local day boundaries in the business timezone
+      let startDT = startOfDay(dayStart);
+
+      // Today after hours: early exit when dayEnd is not provided
+      if (!dayEnd && now.hasSame(startDT, "day") && now.hour >= endOfBusinessHours) {
         return "O expediente já acabou hoje.";
       }
-      // Check if **now** is outside of business hours
-      // hence move to next day
-      if (startTime.getDate() == now.getDate() && 
-          now.getHours() >= endOfBusinessHours){
-        startTime.setDate(startTime.getDate() + 1);
-        startTime.setHours(startOfBusinessHours, 0, 0, 0);                
-      }      
-      // in case missing dayEnd, set to dayStart
-      endTime = dayEnd ? new Date(dayEnd) : new Date(startTime);
-      // we have dayEnd
-      endTime.setHours(endOfBusinessHours, 0, 0, 0); // end of day
+
+      // If user asked for today but we're past business hours, move to next day at business start
+      if (now.hasSame(startDT, "day") && now.hour >= endOfBusinessHours) {
+        startDT = setBusinessStart(startDT.plus({ days: 1 }), startOfBusinessHours);
+      }
+
+      // Compute the end boundary
+      const endDT = dayEnd
+        ? setBusinessEnd(startOfDay(dayEnd), endOfBusinessHours)
+        : setBusinessEnd(startDT, endOfBusinessHours);
 
       const step = 10; // alinhamento de horários em multiples de 10 minutos para evitar minutos quebrados      
 
       // 1) Consulta free/busy
       const fb = await calendar.freebusy.query({
         requestBody: {
-          timeMin: startTime.toISOString(),  // RFC3339 com fuso ou Z
-          timeMax: endTime.toISOString(),    // RFC3339 com fuso ou Z
+          timeMin: startDT.toUTC().toISO(),
+          timeMax: endDT.toUTC().toISO(),
           timeZone: "America/Sao_Paulo", // TODO get from config?
           items: [{ id: calendarId }], // in future can search multiple calendars at once
         },
       }); // Docs: devsite "freebusy.query"
-      const day: Interval = { start: toDate(dayStart), end: toDate(dayEnd) };
+      // Use the computed local boundaries for the inversion window
+      const day: Interval = { start: startDT.toJSDate(), end: endDT.toJSDate() };
       const raw = fb.data.calendars?.[calendarId]?.busy ?? [];
       const busy: Interval[] = raw.map((b: any) => ({ start: toDate(b.start), end: toDate(b.end) }));
       type BusyWithFlags = Interval & { fromStart?: boolean; toEnd?: boolean; };
@@ -237,15 +248,18 @@ export const createGoogleCalendarTools = () => {
       const ctx = resolveCalendar(config);
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId } = ctx;
-
+      const parsed = scheduleEventSchema.parse(input);
+      // Compute time range in the business timezone
+      const startDT = DateTime.fromISO(parsed.timeStart).setZone(ZONE);
+      const endDT = DateTime.fromISO(parsed.timeEnd).setZone(ZONE);
       const response = await calendar.events.list(
         {
           calendarId,
           singleEvents: true,
           orderBy: "startTime",
           maxResults: 10,
-          timeMin: input.timeStart,
-          timeMax: input.timeEnd,
+          timeMin: startDT.toUTC().toISO(),
+          timeMax: endDT.toUTC().toISO(),
         }
       );
       const events = response.data.items ?? [];
@@ -268,16 +282,10 @@ export const createGoogleCalendarTools = () => {
       "Início (ISO 8601, e.g., 2024-01-15T09:00:00)"
     ),
     durationMinutes: z.number().int().positive().describe("Duração em minutos, ex: 60"),
-    customerName: z.string().min(3, "Nome do cliente é obrigatório").describe("Nome do Cliente"),
+    clientName: z.string().min(3, "Nome do cliente é obrigatório").describe("Nome do Cliente"),
     summary: z.string().min(5, "Descrição do serviço é obrigatória").describe("Nome do Serviço"),
     //description: z.string().optional().describe("Descrição opcional")
-  }).refine(
-    (data) => new Date(data.startTime) < new Date(),
-    {
-      message: "Horário de início deve ser no futuro",
-      path: ["startTime"]
-    }
-  );  
+  });  
 
   const criaAgendamento = tool(
     async (input, config) => {
@@ -286,21 +294,20 @@ export const createGoogleCalendarTools = () => {
       const { calendar, calendarId } = ctx;
 
       const parsed = createEventSchema.parse(input);
-      // sum duration to start time
-      const endTime = new Date(new Date(parsed.startTime).getTime() + parsed.durationMinutes * 60_000);
-      const summary = parsed.summary + ` - ${parsed.customerName}`;
-      const endOfBusinessHours = 18; // 18:00 hrs - TODO get from config
-      const startOfBusinessHours = 9; // 09:00 hrs
-      const endOfDay = new Date().setHours(24, 0, 0, 0);
+      const summary = parsed.summary + ` - ${parsed.clientName}`;
+      const endOfBusinessHours = 18; // TODO get from config
+      const startOfBusinessHours = 9; // TODO get from config
 
-      // Check if within business hours
-      const startDate = new Date(parsed.startTime);
-      const endDate = new Date(endTime);
-      if (startDate.getHours() < startOfBusinessHours || startDate.getHours() >= endOfBusinessHours) {
-        return `Horário de início (${startDate.toLocaleTimeString()}) fora do horário comercial (${startOfBusinessHours}:00 - ${endOfBusinessHours}:00).`;
+      // Compute time range in the business timezone
+      const startDT = DateTime.fromISO(parsed.startTime).setZone(ZONE);
+      const endDT = startDT.plus({ minutes: parsed.durationMinutes });
+
+      // Check if within business hours (in local business timezone)
+      if (startDT.hour < startOfBusinessHours || startDT.hour >= endOfBusinessHours) {
+        return `Horário de início (${startDT.toFormat('HH:mm')}) fora do horário comercial (${startOfBusinessHours}:00 - ${endOfBusinessHours}:00).`;
       }
-      if (endDate.getHours() <= startOfBusinessHours || endDate.getHours() > endOfBusinessHours) {
-        return `Horário de término (${endDate.toLocaleTimeString()}) fora do horário comercial (${startOfBusinessHours}:00 - ${endOfBusinessHours}:00).`;
+      if (endDT.hour < startOfBusinessHours || endDT.hour > endOfBusinessHours || (endDT.hour === endOfBusinessHours && endDT.minute > 0)) {
+        return `Horário de término (${endDT.toFormat('HH:mm')}) fora do horário comercial (${startOfBusinessHours}:00 - ${endOfBusinessHours}:00).`;
       }
 
       const { data } = await calendar.events.insert(
@@ -308,8 +315,9 @@ export const createGoogleCalendarTools = () => {
           calendarId, 
           requestBody: {
             summary,
-            start: { dateTime: parsed.startTime },
-            end: { dateTime: endTime.toISOString() },
+            // Provide UTC instants for absolute scheduling
+            start: { dateTime: startDT.toUTC().toISO() },
+            end: { dateTime: endDT.toUTC().toISO() },
           }          
         }
       );
@@ -318,7 +326,7 @@ export const createGoogleCalendarTools = () => {
     {
       name: "cria_agendamento",
       description:
-        "Cria um novo agendamento com customerName, startTime, durationMinutes.",
+        "Cria um novo agendamento com clientName, startTime, durationMinutes.",
       schema: createEventSchema,
     }
   );
@@ -341,12 +349,15 @@ export const createGoogleCalendarTools = () => {
       const { calendar, calendarId } = ctx;
 
       const parsed = rescheduleEventSchema.parse(input);
+      // Compute time range in the business timezone
+      const startDT = DateTime.fromISO(parsed.startTime).setZone(ZONE);
+      const endDT = DateTime.fromISO(parsed.endTime).setZone(ZONE);
       await calendar.events.update({
         calendarId,
         eventId: parsed.ID,
         requestBody: {
-          start: { dateTime: parsed.startTime },
-          end: { dateTime: parsed.endTime },
+          start: { dateTime: startDT.toUTC().toISO() },
+          end: { dateTime: endDT.toUTC().toISO() },
         },
       });
       return `Agendamento ${parsed.ID} reagendado.`;

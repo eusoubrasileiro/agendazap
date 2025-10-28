@@ -30,8 +30,8 @@ export function renderSystemPrompt(data: PromptData): string {
   const slug = slugify(data.business_type);
   const candidate = path.join(PROMPTS_DIR, `${slug}.njk`);
   const templateName = existsSync(candidate) ? `${slug}.njk` : "default.njk";
-
-  const now = new Date().toLocaleString("pt-BR", { dateStyle: "long", timeStyle: "short" });
+  // only the date is relevant for scheduling, this must be updated daily
+  const now = new Date().toLocaleString("pt-BR", { dateStyle: "long" });
   return env.render(templateName, { ...data, now });
 }
 
