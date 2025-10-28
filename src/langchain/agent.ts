@@ -27,10 +27,13 @@ const trimMessages = createMiddleware({
   },
 });
 
-// Agent state schema argument (minimal): tools resolve more via resolver
+// Agent state schema argument (minimal + permissions)
+// - agent_config_id: used by tools (via resolver) to fetch owner_id + calendarId
+// - costumer_id: caller identity, used by tools to enforce per-customer permissions
 const contextAgent = z.object({
   systemPrompt: z.string(),
   agent_config_id: z.string(),
+  costumer_id: z.string(),
 });
 
 // used before calling the LLM to set dynamic system prompt

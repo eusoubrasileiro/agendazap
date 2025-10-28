@@ -9,12 +9,7 @@ import { logger } from "./logger";
 import { loadAgentConfigsFromDisk } from "./storage/agents";
 import { loadTokenUsageFromDisk } from "./langchain/token-costs";
 import { registerAgentConfigResolver } from "./langchain/calendar-tools/main";
-import type { Business } from "./lib/types";
-
-export interface AgentConfig {
-  owner_id: string;         // Business owner (used for Google OAuth linkage)
-  business: Business;       // Structured business config
-}
+import type { AgentConfig } from "./lib/types";
 
 // In-memory storage for agent configurations keyed by agent_config_id (${owner_id}:${agent_id})
 export const agentConfigs = new Map<string, AgentConfig>();

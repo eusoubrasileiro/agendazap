@@ -5,15 +5,14 @@ import { getGoogleCalendarClient } from "@routes/google-oauth";
 import { logger } from "logger";
 import { DateTime } from "luxon";
 import { Interval, invertToFree, mergeBusy, toDate, ceilToStep } from "./free-slots";
-import type { Business } from "../../lib/types";
+import type { AgentConfig } from "../../lib/types";
 
 // Single source of truth for local business timezone
 const ZONE = "America/Sao_Paulo";
 
 // Resolver registry to fetch AgentConfig by id without importing server modules
-type AgentConfigLite = { owner_id: string; business: Business };
-let resolveAgentConfig: ((id: string) => AgentConfigLite | undefined) | null = null;
-export function registerAgentConfigResolver(fn: (id: string) => AgentConfigLite | undefined) {
+let resolveAgentConfig: ((id: string) => AgentConfig | undefined) | null = null;
+export function registerAgentConfigResolver(fn: (id: string) => AgentConfig | undefined) {
   resolveAgentConfig = fn;
 }
 

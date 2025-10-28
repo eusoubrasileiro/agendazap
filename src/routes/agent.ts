@@ -3,8 +3,7 @@ import { HumanMessage, AIMessage, BaseMessage } from "@langchain/core/messages";
 
 import { agent } from "@langchain/agent";
 import { logger } from "logger";
-import type { AgentConfig } from "main";
-import type { Business } from "../lib/types";
+import type { AgentConfig, Business } from "../lib/types";
 import { createNormalizedBusiness } from "../lib/data";
 import { renderSystemPrompt } from "../prompt/engine";
 import { persistAgentConfigsToDisk } from "../storage/agents";
@@ -102,19 +101,19 @@ export function registerAgentRoutes(
       const freshSystemPrompt = renderSystemPrompt(biz);
 
       // Build per-customer conversation thread id
-      const real_thread_id = `${agent_config_id}:${customer_id}`;
+      const thread_id = `${agent_config_id}:${customer_id}`;
 
       // Invoke agent with the fresh system prompt
       const agentState = await agent.invoke(
         { messages: [new HumanMessage(message)] },
         {
-          context: { systemPrompt: freshSystemPrompt, agent_config_id },
-          configurable: { thread_id: real_thread_id },
+          context: { systemPrompt: freshSystemPrompt, agent_config_id, costumer_id: String(customer_id) },
+          configurable: { thread_id: thread_id },
         },
       );
       // Accumulate token usage from the live agent state where usage metadata exists
       try {
-        addUsageFromMessages(real_thread_id, agentState.messages);
+        addUsageFromMessages(thread_id, agentState.messages);
       } catch (e) {
         logger.warn("Failed to record token usage from agent state", { error: e });
       }
@@ -122,7 +121,7 @@ export function registerAgentRoutes(
       const lastMessage = agentState.messages[agentState.messages.length - 1];
       const responseContent = AIMessage.isInstance(lastMessage) ? lastMessage.content : "";
       // Return response
-      res.status(200).json({ success: true, agent_config_id, thread_id: real_thread_id, response: responseContent });
+      res.status(200).json({ success: true, agent_config_id, thread_id: thread_id, response: responseContent });
     } catch (error: any) {
       logger.error(`Failed to process message: ${error.message}`, {
         error: error.stack,
