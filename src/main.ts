@@ -8,14 +8,12 @@ import { registerGoogleOAuthRoutes } from "./routes/google-oauth";
 import { logger } from "./logger";
 import { loadAgentConfigsFromDisk } from "./storage/agents";
 import { loadTokenUsageFromDisk } from "./langchain/token-costs";
+import { registerAgentConfigResolver } from "./langchain/calendar-tools/main";
 import type { Business } from "./lib/types";
 
 export interface AgentConfig {
   owner_id: string;         // Business owner (used for Google OAuth linkage)
   business: Business;       // Structured business config
-  // Calendar linkage
-  calendarId?: string;
-  calendarName?: string;
 }
 
 // In-memory storage for agent configurations keyed by agent_config_id (${owner_id}:${agent_id})
@@ -25,6 +23,10 @@ export const agentConfigs = new Map<string, AgentConfig>();
 loadAgentConfigsFromDisk(agentConfigs);
 // Load token usage totals (dev store)
 loadTokenUsageFromDisk();
+
+// Provide a resolver to tools so they can fetch AgentConfig by id
+// avoid circular dependency by using the resolver registration function
+registerAgentConfigResolver((id) => agentConfigs.get(id));
 
 // Initialize Express app
 export const app = express();

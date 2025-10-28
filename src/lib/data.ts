@@ -36,6 +36,7 @@ export const BusinessSchema = z.object({
     googleCalendar: z.object({
       connected: z.boolean().default(false),
       calendarId: z.string().trim().optional(),
+      calendarName: z.string().trim().optional(),
     }).default({ connected: false }),
   }).default({ googleCalendar: { connected: false } }),
 });

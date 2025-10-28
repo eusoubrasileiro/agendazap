@@ -5,9 +5,17 @@ import { getGoogleCalendarClient } from "@routes/google-oauth";
 import { logger } from "logger";
 import { DateTime } from "luxon";
 import { Interval, invertToFree, mergeBusy, toDate, ceilToStep } from "./free-slots";
+import type { Business } from "../../lib/types";
 
 // Single source of truth for local business timezone
 const ZONE = "America/Sao_Paulo";
+
+// Resolver registry to fetch AgentConfig by id without importing server modules
+type AgentConfigLite = { owner_id: string; business: Business };
+let resolveAgentConfig: ((id: string) => AgentConfigLite | undefined) | null = null;
+export function registerAgentConfigResolver(fn: (id: string) => AgentConfigLite | undefined) {
+  resolveAgentConfig = fn;
+}
 
 const parseIsoDateTimeString = (input: string): string => {
   const dt = DateTime.fromISO(input.trim(), { zone: ZONE });
@@ -118,11 +126,19 @@ export const createGoogleCalendarTools = () => {
   function resolveCalendar(config: any):
     | { calendar: calendar_v3.Calendar; calendarId: string }
     | { error: string } {
-    const owner_id = config.context?.owner_id as string | undefined;
-    if (!owner_id) {
-      return { error: "Nenhum proprietário (owner_id) associado ao agente. Conecte a conta antes de prosseguir." };
+    const agentConfigId = config.context?.agent_config_id as string | undefined;
+    if (!agentConfigId) {
+      return { error: "Nenhum agent_config_id no contexto. Registre o agente novamente." };
     }
-    const calendarId = config.context?.calendarId as string | undefined;
+    if (!resolveAgentConfig) {
+      return { error: "Resolver de AgentConfig não configurado no servidor." };
+    }
+    const cfg = resolveAgentConfig(agentConfigId);
+    if (!cfg) {
+      return { error: "Configuração do agente não encontrada. Registre o agente novamente." };
+    }
+    const owner_id = cfg.owner_id;
+    const calendarId = cfg.business?.integrations?.googleCalendar?.calendarId as string | undefined;
     if (!calendarId) {
       return { error: "Nenhum calendário selecionado. Utilize o cliente para escolher um calendário." };
     }
@@ -132,7 +148,7 @@ export const createGoogleCalendarTools = () => {
     } catch (error) {
       logger.error(`Falha ao obter cliente do Google Calendar: ${(error as Error).message}`, {
         error,
-        owner_id,
+        agentConfigId,
       });
       return { error: "Não foi possível acessar o Google Calendar. Revise a conexão OAuth." };
     }

@@ -27,11 +27,10 @@ const trimMessages = createMiddleware({
   },
 });
 
-// Agent state schema argument 
+// Agent state schema argument (minimal): tools resolve more via resolver
 const contextAgent = z.object({
   systemPrompt: z.string(),
-  owner_id: z.string().optional(),
-  calendarId: z.string().optional(),
+  agent_config_id: z.string(),
 });
 
 // used before calling the LLM to set dynamic system prompt

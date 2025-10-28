@@ -41,8 +41,6 @@ export function registerAgentRoutes(
       agentConfigs.set(agent_config_id, {
         owner_id,
         business,
-        calendarId: undefined,
-        calendarName: undefined,
       });
       // persist dev store
       persistAgentConfigsToDisk(agentConfigs);
@@ -79,7 +77,8 @@ export function registerAgentRoutes(
           error: "Agent configuration not found. Register agent first using /api/agent/register",
         });
       }
-      const { owner_id, calendarId } = config;
+      const { owner_id } = config;
+      const calendarId = config.business?.integrations?.googleCalendar?.calendarId;
 
       // If the agent thread has not been linked to a Google user or calendar yet,
       // return an informative error so clients can guide the user to finish setup.
@@ -109,11 +108,7 @@ export function registerAgentRoutes(
       const agentState = await agent.invoke(
         { messages: [new HumanMessage(message)] },
         {
-          context: {
-            systemPrompt: freshSystemPrompt,
-            owner_id: config.owner_id,
-            calendarId,
-          },
+          context: { systemPrompt: freshSystemPrompt, agent_config_id },
           configurable: { thread_id: real_thread_id },
         },
       );
@@ -158,18 +153,23 @@ export function registerAgentRoutes(
       }
 
       const calendarId = calendar_id.trim();
-
-      const calendarName =
-        typeof calendar_name === "string" ? calendar_name.trim() || undefined : undefined;
+      const calendarName = typeof calendar_name === "string" ? calendar_name.trim() || undefined : undefined;
 
       const updated: AgentConfig = {
         ...existing,
-        calendarId,
-        calendarName: calendarName ?? existing.calendarName,
-        owner_id:
-          typeof owner_id === "string" && owner_id.trim() !== ""
-            ? owner_id.trim()
-            : existing.owner_id,
+        owner_id: typeof owner_id === "string" && owner_id.trim() !== "" ? owner_id.trim() : existing.owner_id,
+        business: {
+          ...existing.business,
+          integrations: {
+            ...existing.business.integrations,
+            googleCalendar: {
+              ...(existing.business.integrations?.googleCalendar ?? { connected: false }),
+              connected: true,
+              calendarId,
+              calendarName: calendarName ?? existing.business.integrations?.googleCalendar?.calendarName,
+            },
+          },
+        },
       };
 
       agentConfigs.set(agent_config_id, updated);
