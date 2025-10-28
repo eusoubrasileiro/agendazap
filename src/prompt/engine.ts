@@ -1,6 +1,7 @@
 import nunjucks from "nunjucks";
 import path from "node:path";
 import { existsSync } from "node:fs";
+import { DateTime } from "luxon";
 
 const PROMPTS_DIR = path.resolve(process.cwd(), "prompts");
 
@@ -31,7 +32,7 @@ export function renderSystemPrompt(data: PromptData): string {
   const candidate = path.join(PROMPTS_DIR, `${slug}.njk`);
   const templateName = existsSync(candidate) ? `${slug}.njk` : "default.njk";
   // only the date is relevant for scheduling, this must be updated daily
-  const now = new Date().toLocaleString("pt-BR", { dateStyle: "long" });
+  const now = DateTime.now().setLocale("pt-BR").toLocaleString(DateTime.DATE_FULL);
   return env.render(templateName, { ...data, now });
 }
 

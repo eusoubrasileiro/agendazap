@@ -89,7 +89,7 @@ POST /api/agent/register
 }
 ```
 
-Creates a thread configuration, builds the dynamic system prompt, and stores it in-memory under `<client_id>-<agent_id>`.
+Creates a thread configuration and stores it in-memory under `<client_id>-<agent_id>`. The system prompt is rendered dynamically on each chat request to keep the date current.
 
 ### Chat with the agent
 
@@ -101,7 +101,7 @@ POST /api/agent/chat
 }
 ```
 
-The route retrieves the stored prompt, invokes the LangGraph agent, and returns the latest AI message.
+The route re-renders the system prompt with the current date, invokes the LangGraph agent, and returns the latest AI message.
 
 ### Select a Google Calendar for the agent
 

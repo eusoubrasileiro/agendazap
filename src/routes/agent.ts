@@ -61,17 +61,8 @@ export function registerAgentRoutes(
       // Generate thread_id
       const thread_id = `${client_id}-${agent_id}`;
 
-      // Generate system prompt from template
-      const systemPrompt = renderSystemPrompt({
-        business_name,
-        business_type,
-        services,
-        business_hours,
-      });
-
       // Store configuration - to replace with postgres in future
       agentConfigs.set(thread_id, {
-        systemPrompt,
         client_id,
         agent_id,
         business_type,
@@ -138,12 +129,20 @@ export function registerAgentRoutes(
         });
       }
 
-      // Invoke agent
+      // Re-render system prompt at call time so date stays fresh
+      const freshSystemPrompt = renderSystemPrompt({
+        business_name: config.business_name,
+        business_type: config.business_type,
+        business_hours: config.business_hours,
+        services: config.services,
+      });
+
+      // Invoke agent with the fresh system prompt
       const agentState = await agent.invoke(
         { messages: [new HumanMessage(message)] },
         {
           context: {
-            systemPrompt: config.systemPrompt,
+            systemPrompt: freshSystemPrompt,
             userId: userId,
             calendarId,
           },

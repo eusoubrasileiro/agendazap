@@ -10,7 +10,6 @@ import { loadAgentConfigsFromDisk } from "./storage/agents";
 import { loadTokenUsageFromDisk } from "./langchain/token-costs";
 
 export interface AgentConfig {
-  systemPrompt: string;
   client_id: string;
   agent_id: string;
   business_type: string;
