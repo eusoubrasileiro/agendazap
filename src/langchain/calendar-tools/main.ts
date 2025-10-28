@@ -2,7 +2,7 @@ import { tool } from "@langchain/core/tools";
 import { DateTime } from "luxon";
 import { Interval, invertToFree, mergeBusy, toDate, ceilToStep } from "./free-slots";
 import { scheduleEventSchema, nextAvailableSlot, createEventSchema, rescheduleEventSchema, cancelEventSchema } from "./schemas";
-import { resolveToolContext, startOfDay, setBusinessStart, setBusinessEnd, formatEvent, ZONE } from "./utils";
+import { resolveToolContext, startOfDay, setBusinessStart, setBusinessEnd, formatEvent, ZONE, assertEventOwnership } from "./utils";
 export { registerAgentConfigResolver } from "./utils";
 
 export const createGoogleCalendarTools = () => {
@@ -202,12 +202,10 @@ export const createGoogleCalendarTools = () => {
       const startDT = DateTime.fromISO(parsed.startTime).setZone(ZONE);
       const endDT = DateTime.fromISO(parsed.endTime).setZone(ZONE);
       // Permission check: verify event ownership matches current costumer
-      const ev = await calendar.events.get({ calendarId, eventId: parsed.ID });
-      const ownerProp = ev.data.extendedProperties?.private?.["costumer_id"] as string | undefined;
-      if (!ownerProp || ownerProp !== costumerId) {
-        return "Operação não permitida: este agendamento não pertence a este costumer_id.";
-      }
-      await calendar.events.update({
+      const ok = await assertEventOwnership(calendar, calendarId, parsed.ID, costumerId);
+      if (ok !== true) return ok;
+      // Use patch to avoid overwriting metadata
+      await calendar.events.patch({
         calendarId,
         eventId: parsed.ID,
         requestBody: {
@@ -234,15 +232,9 @@ export const createGoogleCalendarTools = () => {
 
       const parsed = cancelEventSchema.parse(input);
       // Permission check: verify event ownership matches current costumer
-      try {
-        const ev = await calendar.events.get({ calendarId, eventId: parsed.ID });
-        const ownerProp = ev.data.extendedProperties?.private?.["costumer_id"] as string | undefined;
-        if (!ownerProp || ownerProp !== costumerId) {
-          return "Operação não permitida: este agendamento não pertence a este costumer_id.";
-        }
-      } catch (e) {
-        // If get fails, propagate a clean error
-        return "Falha ao localizar o agendamento pelo ID informado.";
+      {
+        const ok = await assertEventOwnership(calendar, calendarId, parsed.ID, costumerId);
+        if (ok !== true) return ok;
       }
       await calendar.events.delete(
         { 

@@ -93,3 +93,23 @@ export function resolveToolContext(config: any):
         return { error: "Não foi possível acessar o Google Calendar. Revise a conexão OAuth." };
     }
 }
+
+// Verify the event belongs to the caller (via private extendedProperties.costumer_id)
+// Returns true when ownership matches, otherwise a localized error string.
+export async function assertEventOwnership(
+  calendar: calendar_v3.Calendar,
+  calendarId: string,
+  eventId: string,
+  costumerId: string,
+): Promise<true | string> {
+  try {
+    const ev = await calendar.events.get({ calendarId, eventId });
+    const ownerProp = ev.data.extendedProperties?.private?.["costumer_id"] as string | undefined;
+    if (!ownerProp || ownerProp !== costumerId) {
+      return "Operação negada: Este agendamento não pertence a este cliente.";
+    }
+    return true;
+  } catch (e) {
+    return "Agendamento com ID " + eventId + " não encontrado.";
+  }
+}
