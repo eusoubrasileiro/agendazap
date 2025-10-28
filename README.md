@@ -5,13 +5,13 @@ This repo is a stripped-down playground for the SaaS AI Agent Calendar project. 
 ## Architecture
 
 - **Backend** (`src/main.ts`)  
-  Express server with CORS + JSON middleware. Registers the agent endpoints (`/api/agent/register`, `/api/agent/chat`) and the Google OAuth flow.
+  Express server with CORS + JSON middleware. Registers the agent endpoints (`/api/agent/register`, `/api/agent/chat`, `/api/agent/calendar`) and the Google OAuth flow.
 - **LangGraph agent** (`src/langchain/agent.ts`)  
   Wraps `ChatOpenAI` with the LangChain v1.0 `createAgent` API, context window trimming middleware, and an in-memory `MemorySaver`.
 - **Configuration** (`src/langchain/setup.ts`)  
   Loads `.env`, prints the startup config, and centralises the model/cost parameters consumed by the agent.
 - **OAuth routes** (`src/routes/google-oauth.ts`)  
-  Starts the consent flow, exchanges codes for tokens, and keeps them in-memory (per user) while we iterate.
+  Starts the consent flow, exchanges codes for tokens keyed by `owner_id`, and keeps them in a simple file store while we iterate.
 - **Logging** (`src/logger.ts`)  
   Winston logger streaming to stdout and `agent-error.log`.
 - **Client REPL** (`src/cli/client.ts`)  
@@ -75,66 +75,75 @@ We skip Caddy for this mini setup—Cloudflared forwards traffic straight to the
 
 ## API Walkthrough
 
-### Register an agent
+### Register an agent (create config)
 
-```
-POST /api/agent/register
+POST `/api/agent/register`
+
+Body:
 {
-  "client_id": "demo-client",
+  "owner_id": "demo-owner",
   "agent_id": "calendar-01",
-  "business_type": "salao de beleza",
-  "business_name": "Espaco Elegance",
-  "business_hours": ["segunda a sabado das 09:00 as 18:00"],
-  "services": ["Corte", "Manicure"]
+  "business": {
+    "name": "Espaço Elegance",
+    "businessType": "salão",
+    "businessHours": { "start": "09:00", "end": "18:00", "days": ["segunda", "terça", "quarta", "quinta", "sexta"] },
+    "services": [ { "name": "Corte Feminino", "duration": 60, "price": 80 } ],
+    "integrations": { "googleCalendar": { "connected": false } }
+  }
 }
-```
 
-Creates a thread configuration and stores it in-memory under `<client_id>-<agent_id>`. The system prompt is rendered dynamically on each chat request to keep the date current.
+Response:
+{ "agent_config_id": "demo-owner:calendar-01" }
 
-### Chat with the agent
+Stores the configuration in-memory (and `server-agents.json`) keyed by `agent_config_id = owner_id:agent_id`.
 
-```
-POST /api/agent/chat
+### Chat with the agent (per-customer thread)
+
+POST `/api/agent/chat`
+
+Body:
 {
-  "thread_id": "demo-client-calendar-01",
-  "message": "Quais horarios temos na sexta?"
+  "agent_config_id": "demo-owner:calendar-01",
+  "customer_id": "customer-123",
+  "message": "Quais horários temos na sexta?"
 }
-```
 
-The route re-renders the system prompt with the current date, invokes the LangGraph agent, and returns the latest AI message.
+Response:
+{ "agent_config_id": "demo-owner:calendar-01", "thread_id": "demo-owner:calendar-01:customer-123", "response": "..." }
+
+The agent uses `thread_id = agent_config_id:customer_id` for checkpointer state + token usage.
 
 ### Select a Google Calendar for the agent
 
-```
-POST /api/agent/calendar
-{
-  "thread_id": "demo-client-calendar-01",
-  "userId": "demo-user",
-  "calendar_id": "primary",
-  "calendar_name": "Espaco Elegance",
-  "calendar_primary": true
-}
-```
+POST `/api/agent/calendar`
 
-Persists the calendar choice (and associated userId) into `server-agents.json` so LangGraph tools can access the right agenda.
+Body:
+{
+  "agent_config_id": "demo-owner:calendar-01",
+  "owner_id": "demo-owner",
+  "calendar_id": "primary",
+  "calendar_name": "Espaço Elegance"
+}
+
+Persists the calendar choice into `server-agents.json`. Google OAuth tokens are keyed by `owner_id` in `.server-google-tokens.json`.
 
 ### Google OAuth
 
-1. In the client REPL, run `connect <userId>` (defaults to `demo-user`). The CLI prints the Google consent URL.
+1. In the client REPL, choose “Register Google OAuth” and set `owner_id` (defaults via env). The CLI prints the Google consent URL.
 2. Paste that URL in a browser. Google uses the credentials from `.env` and returns to `https://your-domain.example/api/google/callback`.
-3. The backend exchanges the code and stores tokens in `.server-google-tokens.json` (dev store).
+3. The backend exchanges the code and stores tokens in `.server-google-tokens.json` keyed by `owner_id` (dev store).
 
 Token persistence is intentionally ephemeral here; swap the map for Redis/Postgres when we move this code back into the full SaaS project.
 
 ## CLI Workflow
 
-- `register` - prompts for the agent metadata, calls `/api/agent/register`, and stores the `thread_id`.
-- `chat [message]` - chats with the active agent; type `exit` to leave the loop.
-- `connect [userId]` - runs Google OAuth (shown in the menu as “Register Google OAuth”) and prints the consent URL. Tokens are stored by the backend.
-- `calendar` - fetches the user’s calendars and saves the chosen one for agent tools.
-- `status` - quick summary of the current configuration.
+- `register` - prompts for owner_id + agent_id + business data, calls `/api/agent/register`, and stores the `agent_config_id`.
+- `chat` - prompts for a `customer_id`, chats with the agent; type `exit` to leave the loop.
+- `connect` - runs Google OAuth for `owner_id` and prints the consent URL. Tokens are stored by the backend.
+- `calendar` - lists calendars for `owner_id` and saves the chosen one for this agent config.
+- `status` - quick summary of `agent_config_id` and `owner_id`.
 
-The CLI persists only `threadId` and `userId` to `.langgraph-client-state.json`. Selected calendar and Google OAuth tokens are saved by the backend (`server-agents.json` and `.server-google-tokens.json`).
+The CLI persists only `agent_config_id` and `owner_id` to `.langgraph-client-state.json`. Selected calendar and Google OAuth tokens are saved by the backend (`server-agents.json` and `.server-google-tokens.json`).
 
 Launch `npm run client` and use the arrow keys/enter to pick an action; the CLI will prompt for any required fields.
 

@@ -8,14 +8,12 @@ import type { Business, Service } from "../lib/types";
 import { businessTypePresets, defaultBusinessHours, defaultBusinessType, defaultServiceDuration } from "../lib/data";
 
 interface RegisterPayload {
-  client_id: string;
+  owner_id: string;
   agent_id: string;
   business: Business;
 }
 
-interface RegisterResponse {
-  thread_id: string;
-}
+interface RegisterResponse { agent_config_id: string; }
 
 interface ChatResponse {
   response: string;
@@ -57,9 +55,9 @@ const API_BASE_URL =
   `http://localhost:${process.env.BACKEND_PORT ?? "3000"}`;
 
 const defaults = {
-  client_id: process.env.CLIENT_ID ?? "demo-client",
+  owner_id: process.env.CLIENT_ID ?? "demo-owner",
   agent_id: process.env.AGENT_ID ?? "calendar-01",
-  userId: process.env.DEFAULT_USER_ID ?? "demo-user",
+  owner_id: process.env.DEFAULT_USER_ID ?? "demo-user",
 };
 
 const STATE_FILE = path.resolve(
@@ -69,15 +67,15 @@ const STATE_FILE = path.resolve(
 
 interface PersistedState {
   threadId?: string | null;
-  userId?: string | null;
+  owner_id?: string | null;
 }
 
 const state: {
   threadId: string | null;
-  userId: string;
+  owner_id: string;
 } = {
   threadId: null,
-  userId: defaults.userId,
+  owner_id: defaults.owner_id,
 };
 
 loadStateFromDisk();
@@ -98,10 +96,10 @@ function loadStateFromDisk(): void {
       state.threadId = trimmed.length > 0 ? trimmed : null;
     }
 
-    if (parsed.userId && typeof parsed.userId === "string") {
-      const trimmed = parsed.userId.trim();
+    if (parsed.owner_id && typeof parsed.owner_id === "string") {
+      const trimmed = parsed.owner_id.trim();
       if (trimmed.length > 0) {
-        state.userId = trimmed;
+        state.owner_id = trimmed;
       }
     }
 
@@ -117,7 +115,7 @@ function persistState(): void {
   try {
     const payload: PersistedState = {
       threadId: state.threadId,
-      userId: state.userId,
+      owner_id: state.owner_id,
     };
     writeFileSync(STATE_FILE, `${JSON.stringify(payload, null, 2)}\n`, "utf-8");
   } catch (error) {
@@ -202,23 +200,23 @@ const showStatus = () => {
   console.log("\nCurrent status");
   console.log("--------------");
   console.log(`API base URL: ${API_BASE_URL}`);
-  console.log(`thread_id   : ${state.threadId ?? "(not set)"}`);
-  console.log(`userId      : ${state.userId}`);
+  console.log(`agent_config_id: ${state.threadId ?? "(not set)"}`);
+  console.log(`owner_id    : ${state.owner_id}`);
   console.log("");
 };
 
 const registerAgent = async () => {
   // Step 1: Ask IDs and business type
   const ids = await ask<{
-    client_id: string;
+    owner_id: string;
     agent_id: string;
     business_type: string;
   }>([
     {
       type: "text",
-      name: "client_id",
-      message: "Client ID",
-      initial: defaults.client_id,
+      name: "owner_id",
+      message: "Owner ID (business account)",
+      initial: defaults.owner_id,
     },
     {
       type: "text",
@@ -282,7 +280,7 @@ const registerAgent = async () => {
   if (!nameAnswer) return;
 
   const business: Business = {
-    id: `${ids.client_id}-${ids.agent_id}`,
+    id: `${ids.owner_id}-${ids.agent_id}`,
     name: nameAnswer.business_name,
     businessType,
     businessHours: defaultBusinessHours(),
@@ -291,7 +289,7 @@ const registerAgent = async () => {
   };
 
   const payload: RegisterPayload = {
-    client_id: ids.client_id,
+    owner_id: ids.owner_id,
     agent_id: ids.agent_id,
     business,
   };
@@ -300,15 +298,27 @@ const registerAgent = async () => {
     "/api/agent/register",
     payload
   );
-  state.threadId = response.thread_id;
+  state.threadId = response.agent_config_id;
   persistState();
-
-  console.log(`\nRegistered agent. thread_id=${state.threadId}\n`);
+  console.log(`\nRegistered agent. agent_config_id=${state.threadId}\n`);
 };
 
 const chatWithAgent = async () => {
-  const threadId = ensureThreadId();
+  const agentConfigId = ensureThreadId();
   console.log("\nChat mode. Type `exit` to leave.\n");
+
+  // Prompt for customer_id to scope the conversation
+  const who = await ask<{ customer_id: string }>({
+    type: "text",
+    name: "customer_id",
+    message: "Customer ID",
+    initial: "customer-1",
+  });
+  if (!who) return;
+  const customerId = (who.customer_id || "").trim();
+  if (!customerId) return;
+
+  let lastThreadId: string | null = null;
 
   while (true) {
     const result = await ask<{ message: string }>({
@@ -335,10 +345,12 @@ const chatWithAgent = async () => {
 
     try {
       const response = await postJson<ChatResponse>("/api/agent/chat", {
-        thread_id: threadId,
+        agent_config_id: agentConfigId,
+        customer_id: customerId,
         message,
       });
 
+      lastThreadId = response.thread_id;
       console.log(`\nAgent (${response.thread_id}): ${response.response}\n`);
     } catch (error) {
       console.error(
@@ -347,12 +359,14 @@ const chatWithAgent = async () => {
     }
   }
 
-  // show token costs summary after chat session ends
-  await showTokenCostsSummary();
+  // show token costs summary after chat session ends for this conversation thread
+  if (lastThreadId) {
+    await showTokenCostsSummary(lastThreadId);
+  }
 };
 
-const showTokenCostsSummary = async () => {
-  const threadId = ensureThreadId();
+const showTokenCostsSummary = async (threadIdParam?: string) => {
+  const threadId = threadIdParam ?? ensureThreadId();
   try {
     const query = new URLSearchParams({ thread_id: threadId });
     const data = await getJson<TokenCostsResponse>(
@@ -375,20 +389,20 @@ const showTokenCostsSummary = async () => {
 };
 
 const startGoogleOAuth = async () => {
-  const result = await ask<{ userId: string }>({
+  const result = await ask<{ owner_id: string }>({
     type: "text",
-    name: "userId",
-    message: "Google user ID",
-    initial: state.userId,
+    name: "owner_id",
+    message: "Owner ID (Google account)",
+    initial: state.owner_id,
   });
 
   if (!result) return;
 
-  state.userId = result.userId.trim() || state.userId;
+  state.owner_id = result.owner_id.trim() || state.owner_id;
   persistState();
 
   const url = new URL("/api/google/connect", API_BASE_URL);
-  url.searchParams.set("userId", state.userId);
+  url.searchParams.set("owner_id", state.owner_id);
 
   const response = await fetch(url, { redirect: "manual" });
 
@@ -423,24 +437,24 @@ const startGoogleOAuth = async () => {
 const selectCalendar = async () => {
   const threadId = ensureThreadId();
 
-  const result = await ask<{ userId: string }>({
+  const result = await ask<{ owner_id: string }>({
     type: "text",
-    name: "userId",
-    message: "Google user ID",
-    initial: state.userId,
+    name: "owner_id",
+    message: "Owner ID (Google account)",
+    initial: state.owner_id,
   });
 
   if (!result) return;
 
-  state.userId = result.userId.trim() || state.userId;
+  state.owner_id = result.owner_id.trim() || state.owner_id;
   persistState();
 
-  if (!state.userId) {
-    console.log("\nNo userId set. Use the OAuth flow first.\n");
+  if (!state.owner_id) {
+    console.log("\nNo owner_id set. Use the OAuth flow first.\n");
     return;
   }
 
-  const query = new URLSearchParams({ userId: state.userId });
+  const query = new URLSearchParams({ owner_id: state.owner_id });
   const calendars = await getJson<CalendarSummary[]>(
     `/api/google/calendar/list?${query.toString()}`
   );
@@ -474,11 +488,10 @@ const selectCalendar = async () => {
   }
 
   await postJson<{ success: boolean }>("/api/agent/calendar", {
-    thread_id: threadId,
-    userId: state.userId,
+    agent_config_id: threadId,
+    owner_id: state.owner_id,
     calendar_id: chosen.id,
     calendar_name: chosen.name,
-    calendar_primary: Boolean(chosen.primary),
   });
 
   console.log(`\nCalendar selected on server: ${chosen.name || chosen.id}${chosen.primary ? " (primary)" : ""}\n`);

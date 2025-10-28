@@ -25,7 +25,7 @@ const loadTokensFromDisk = () => {
     const raw = readFileSync(TOKENS_FILE, "utf-8");
     if (!raw.trim()) return;
     const data = JSON.parse(raw) as Record<string, Partial<Auth.Credentials>>;
-    for (const [userId, creds] of Object.entries(data)) {
+    for (const [owner_id, creds] of Object.entries(data)) {
       // Only pick known fields
       const filtered: Auth.Credentials = {
         access_token: typeof creds.access_token === "string" ? creds.access_token : undefined,
@@ -35,7 +35,7 @@ const loadTokensFromDisk = () => {
         scope: typeof creds.scope === "string" ? creds.scope : undefined,
         id_token: typeof (creds as any).id_token === "string" ? (creds as any).id_token : undefined,
       };
-      googleTokenStore.set(userId, filtered);
+      googleTokenStore.set(owner_id, filtered);
     }
     logger.info("Loaded Google OAuth tokens from disk", { count: googleTokenStore.size });
   } catch (error) {
@@ -46,8 +46,8 @@ const loadTokensFromDisk = () => {
 const persistTokensToDisk = () => {
   try {
     const out: Record<string, Partial<Auth.Credentials>> = {};
-    for (const [userId, creds] of googleTokenStore.entries()) {
-      out[userId] = {
+    for (const [owner_id, creds] of googleTokenStore.entries()) {
+      out[owner_id] = {
         access_token: creds.access_token,
         refresh_token: creds.refresh_token,
         expiry_date: creds.expiry_date,
@@ -111,12 +111,12 @@ const mergeTokens = (
  * Throws if the user has not completed the OAuth flow yet.
  */
 export const getGoogleCalendarClient = (
-  userId: string,
+  owner_id: string,
 ): calendar_v3.Calendar => {
-  const credentials = googleTokenStore.get(userId);
+  const credentials = googleTokenStore.get(owner_id);
 
   if (!credentials) {
-    throw new Error(`No stored Google credentials for user ${userId}`);
+    throw new Error(`No stored Google credentials for owner ${owner_id}`);
   }
 
   const oauth2Client = createOAuthClient();
@@ -139,14 +139,14 @@ export function registerGoogleOAuthRoutes(app: Express): void {
   app.get("/api/google/connect", (req, res) => {
     try {
       const oauth2Client = createOAuthClient();
-      // get userId from query param set by frontend
-      const userId = req.query.userId as string;
+      // get owner_id from query param set by frontend
+      const owner_id = req.query.owner_id as string;
 
       const url = oauth2Client.generateAuthUrl({
         access_type: "offline",
         prompt: "consent",
         scope: GOOGLE_SCOPES,
-        state: userId, // state echoes back in the callback so we know the user
+        state: owner_id, // state echoes back in the callback so we know the owner
       });
 
       res.redirect(url); // redirect user to Google's consent screen
@@ -171,21 +171,21 @@ export function registerGoogleOAuthRoutes(app: Express): void {
 
     // Get the user ID who is connecting their Google account from state param
     // from above route /connect
-    const userId = req.query.state.toString();
+    const owner_id = req.query.state.toString();
 
     try {
       const oauth2Client = createOAuthClient();
       const { tokens } = await oauth2Client.getToken(code);
-      const mergedTokens = mergeTokens(googleTokenStore.get(userId), tokens);
+      const mergedTokens = mergeTokens(googleTokenStore.get(owner_id), tokens);
 
       // Store the tokens for this user on our in-memory token store
       // to move to a database or persistent storage in production
-      googleTokenStore.set(userId, mergedTokens);
+      googleTokenStore.set(owner_id, mergedTokens);
       persistTokensToDisk();
       // Set the credentials on the OAuth2 client
       // should serialize it for persistent use?
       oauth2Client.setCredentials(mergedTokens);
-      logger.info(`Google account connected for user ${userId}`);
+      logger.info(`Google account connected for owner ${owner_id}`);
     
       // report sucess on res
       res.status(200).json({ success: true, message: "Google account connected successfully" });
@@ -193,7 +193,7 @@ export function registerGoogleOAuthRoutes(app: Express): void {
     } catch (error) {
       logger.error(`Google OAuth callback failed: ${(error as Error).message}`, {
         error,
-        userId,
+        userId: owner_id,
       });
         res.status(500).json({ error: "Google OAuth callback error" });    
     }
@@ -205,15 +205,15 @@ export function registerGoogleOAuthRoutes(app: Express): void {
    */
   app.get("/api/google/calendar/list", async (req, res) =>  {
     try {
-      const userId = req.query.userId as string;
-      if (!userId) {
-        return res.status(400).json({ error: "Missing userId parameter" });
+      const owner_id = req.query.owner_id as string;
+      if (!owner_id) {
+        return res.status(400).json({ error: "Missing owner_id parameter" });
       }
 
       type CalendarLite = { id: string; name: string; primary?: boolean };
       const out: CalendarLite[] = [];
 
-      const calendar = getGoogleCalendarClient(userId);
+      const calendar = getGoogleCalendarClient(owner_id);
 
       const { data } = await calendar.calendarList.list({
         maxResults: 20,
@@ -232,7 +232,7 @@ export function registerGoogleOAuthRoutes(app: Express): void {
     } catch (error) {
       const message = (error as Error).message || String(error);
       if (message.includes("No stored Google credentials")) {
-        return res.status(404).json({ error: "Google account not connected for this userId" });
+        return res.status(404).json({ error: "Google account not connected for this owner_id" });
       }
       logger.error(`Failed to list calendars: ${message}`, { error });
       res.status(500).json({ error: "Failed to fetch calendars" });

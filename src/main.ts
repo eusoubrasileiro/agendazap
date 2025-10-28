@@ -11,17 +11,14 @@ import { loadTokenUsageFromDisk } from "./langchain/token-costs";
 import type { Business } from "./lib/types";
 
 export interface AgentConfig {
-  client_id: string;
-  agent_id: string;
-  business: Business; // Required going forward
-  // Calendar + auth linkage
+  owner_id: string;         // Business owner (used for Google OAuth linkage)
+  business: Business;       // Structured business config
+  // Calendar linkage
   calendarId?: string;
   calendarName?: string;
-  calendarPrimary?: boolean;
-  userId?: string;
 }
 
-// In-memory storage for agent configurations keyed by thread_id (${client_id}-${agent_id})
+// In-memory storage for agent configurations keyed by agent_config_id (${owner_id}:${agent_id})
 export const agentConfigs = new Map<string, AgentConfig>();
 
 // Load persisted agent configurations from disk (dev store)
@@ -59,13 +56,13 @@ const port = Number(process.env.BACKEND_PORT ?? 3000);
 export const server = app.listen(port, () => {
   const lines = [
     `Express server running on ${BASE_URL}:${port}`,
-    `Register agent: POST ${BASE_URL}:${port}/api/agent/register`,
-    `Chat with agent: POST ${BASE_URL}:${port}/api/agent/chat`,
-    `Set agent calendar: POST ${BASE_URL}:${port}/api/agent/calendar`,
+    `Register agent: POST ${BASE_URL}:${port}/api/agent/register (owner_id, agent_id, business)` ,
+    `Chat with agent: POST ${BASE_URL}:${port}/api/agent/chat (agent_config_id, customer_id, message)`,
+    `Set agent calendar: POST ${BASE_URL}:${port}/api/agent/calendar (agent_config_id, calendar_id)` ,
     `Token costs summary: GET ${BASE_URL}:${port}/api/agent/token-costs?thread_id=<id>`,
-    `Google OAuth start: GET ${BASE_URL}:${port}/api/google/connect`,
+    `Google OAuth start: GET ${BASE_URL}:${port}/api/google/connect?owner_id=<id>`,
     `Google OAuth callback: GET ${BASE_URL}:${port}/api/google/callback`,
-    `List calendars: GET ${BASE_URL}:${port}/api/google/calendar/list?userId=<id>`,
+    `List calendars: GET ${BASE_URL}:${port}/api/google/calendar/list?owner_id=<id>`,
     `Health: GET ${BASE_URL}:${port}/`,
   ];
   lines.forEach((l) => {

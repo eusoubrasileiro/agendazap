@@ -30,7 +30,7 @@ const trimMessages = createMiddleware({
 // Agent state schema argument 
 const contextAgent = z.object({
   systemPrompt: z.string(),
-  userId: z.string().optional(),
+  owner_id: z.string().optional(),
   calendarId: z.string().optional(),
 });
 

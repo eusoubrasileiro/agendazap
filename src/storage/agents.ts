@@ -12,8 +12,8 @@ export function loadAgentConfigsFromDisk(map: Map<string, any>) {
     const raw = readFileSync(AGENTS_FILE, "utf-8");
     if (!raw.trim()) return;
     const data = JSON.parse(raw) as Record<string, SerializableAgentConfig>;
-    for (const [threadId, cfg] of Object.entries(data)) {
-      map.set(threadId, cfg);
+    for (const [agent_config_id, cfg] of Object.entries(data)) {
+      map.set(agent_config_id, cfg);
     }
   } catch (error) {
     logger.error(`Failed to load agent configs: ${(error as Error).message}`, { error });

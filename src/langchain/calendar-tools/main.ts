@@ -118,21 +118,21 @@ export const createGoogleCalendarTools = () => {
   function resolveCalendar(config: any):
     | { calendar: calendar_v3.Calendar; calendarId: string }
     | { error: string } {
-    const userId = config.context?.userId as string | undefined;
-    if (!userId) {
-      return { error: "Nenhum usuário Google associado ao agente. Conecte a conta antes de prosseguir." };
+    const owner_id = config.context?.owner_id as string | undefined;
+    if (!owner_id) {
+      return { error: "Nenhum proprietário (owner_id) associado ao agente. Conecte a conta antes de prosseguir." };
     }
     const calendarId = config.context?.calendarId as string | undefined;
     if (!calendarId) {
       return { error: "Nenhum calendário selecionado. Utilize o cliente para escolher um calendário." };
     }
     try {
-      const calendar = getGoogleCalendarClient(userId);
+      const calendar = getGoogleCalendarClient(owner_id);
       return { calendar, calendarId };
     } catch (error) {
       logger.error(`Falha ao obter cliente do Google Calendar: ${(error as Error).message}`, {
         error,
-        userId,
+        owner_id,
       });
       return { error: "Não foi possível acessar o Google Calendar. Revise a conexão OAuth." };
     }
