@@ -71,8 +71,14 @@ export async function computeNextAvailableSlots(
   const day: Interval = { start: startDT.toJSDate(), end: endDT.toJSDate() };
   const raw = fb.data.calendars?.[calendarId]?.busy ?? [];
   const busy: Interval[] = raw.map((b: any) => ({ start: toDate(b.start), end: toDate(b.end) }));
+  // Event-only buffer: expand only around existing events, not at day/lunch boundaries
+  const bufferMs = booking.bufferMinutes * 60_000;
+  const expandedBusy: Interval[] = busy.map(iv => ({
+    start: new Date(iv.start.getTime() - bufferMs),
+    end: new Date(iv.end.getTime() + bufferMs),
+  }));
   type BusyWithFlags = Interval & { fromStart?: boolean; toEnd?: boolean };
-  let free = invertToFree(mergeBusy(busy), day) as BusyWithFlags[]; // sorted from earlier to later
+  let free = invertToFree(mergeBusy(expandedBusy), day) as BusyWithFlags[]; // sorted from earlier to later
 
   // cap end of free slots to business hours
   for (const slot of free) {
@@ -113,14 +119,14 @@ export async function computeNextAvailableSlots(
   const needMs = durationMinutes * 60_000;
 
   // Enumerate all grid-aligned starts inside each free gap
-  const bufferMs = booking.bufferMinutes * 60_000;
   // compute lcm for service-aligned stepping
   const serviceStepMinutes = (() => {
     const base = Math.max(booking.slotSizeMinutes, durationMinutes);
     return lcm(booking.slotSizeMinutes, durationMinutes);
   })();
 
-  const maxSuggestions = 10;
+  // Limit returned suggestions to a small, actionable set
+  const maxSuggestions = 3;
   const results: Date[] = [];
   outer: for (const gap of free) {
     let cursor = new Date(Math.max(gap.start.getTime(), earliest.getTime()));
@@ -130,9 +136,9 @@ export async function computeNextAvailableSlots(
     cursor = alignForward(cursor, serviceStepMinutes, anchor);
     while (true) {
       const end = new Date(cursor.getTime() + needMs);
-      const startWithBuf = new Date(cursor.getTime() - bufferMs);
-      const endWithBuf = new Date(end.getTime() + bufferMs);
-      if (startWithBuf >= gap.start && endWithBuf <= gap.end) {
+      // Event-only buffer: by construction, free gaps already incorporate buffers around events.
+      // Do not enforce buffer against day/lunch boundaries here.
+      if (cursor >= gap.start && end <= gap.end) {
         results.push(new Date(cursor.getTime()));
         if (results.length >= maxSuggestions) break outer;
       }

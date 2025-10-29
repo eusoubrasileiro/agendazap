@@ -107,7 +107,7 @@ export function resolveToolContext(config: any):
           slotSizeMinutes: Number(cfg.business?.booking?.slotSizeMinutes ?? 15),
           minNoticeMinutes: Number(cfg.business?.booking?.minNoticeMinutes ?? 60),
           maxAdvanceDays: Number(cfg.business?.booking?.maxAdvanceDays ?? 90),
-          bufferMinutes: Number(cfg.business?.booking?.bufferMinutes ?? 5),
+          bufferMinutes: Number(cfg.business?.booking?.bufferMinutes ?? 0),
         };
         return { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak };
     } catch (error) {

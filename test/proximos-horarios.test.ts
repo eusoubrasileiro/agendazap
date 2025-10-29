@@ -39,7 +39,7 @@ const baseBusiness = createNormalizedBusiness({
     slotSizeMinutes: 15,
     minNoticeMinutes: 60,
     maxAdvanceDays: 30, // default window is enough for tests
-    bufferMinutes: 5,
+    bufferMinutes: 0,   // default policy: cleanup inside duration
   },
   integrations: { googleCalendar: { connected: true, calendarId } },
 }, 'test-thread');
@@ -115,67 +115,75 @@ function assertGridAlignment(times: string[], durationMinutes: number) {
   }
 }
 
-function assertWithinBusiness(times: string[], durationMinutes: number) {
+// Simple helpers used where relevant in event-present tests
+const assertWithinBusiness = (times: string[], durationMinutes: number) => {
   const [startH] = parseHM(baseBusiness.businessHours.start);
   const [endH] = parseHM(baseBusiness.businessHours.end);
-  const buffer = baseBusiness.booking.bufferMinutes;
   for (const t of times) {
     const [h, m] = parseHM(t);
     const startMin = h * 60 + m;
     const endMin = startMin + durationMinutes;
-    assert(startMin - buffer >= startH * 60, `start ${t} respects start boundary with buffer`);
-    assert(endMin + buffer <= endH * 60, `end ${t} respects end boundary with buffer`);
+    assert(startMin >= startH * 60, `start ${t} within business hours start`);
+    assert(endMin <= endH * 60, `end ${t} within business hours end`);
   }
-}
+};
 
-function assertNoLunchOverlap(times: string[], durationMinutes: number) {
+const assertNoLunchOverlap = (times: string[], durationMinutes: number) => {
   const lb = baseBusiness.businessHours.launchBreak!;
   const [lbStartH, lbStartM] = parseHM(lb.start);
   const [lbEndH, lbEndM] = parseHM(lb.end);
   const lbStart = lbStartH * 60 + lbStartM;
   const lbEnd = lbEndH * 60 + lbEndM;
-  const buffer = baseBusiness.booking.bufferMinutes;
   for (const t of times) {
     const [h, m] = parseHM(t);
-    const startMin = h * 60 + m - buffer;
-    const endMin = h * 60 + m + durationMinutes + buffer;
+    const startMin = h * 60 + m;
+    const endMin = h * 60 + m + durationMinutes;
     const overlaps = !(endMin <= lbStart || startMin >= lbEnd);
-    assert(!overlaps, `time ${t} should not overlap lunch with buffer`);
+    assert(!overlaps, `time ${t} should not overlap lunch`);
   }
-}
+};
 
-test('availability: 60-minute service aligns to full hours and skips lunch and buffers', async () => {
+const isoAt = (day: string, h: number, m = 0) =>
+  DateTime.fromISO(`${day}T${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:00`, { zone: ZONE }).toISO();
+
+test('availability: 60-minute service on free day returns first 3 aligned slots (event-only buffer)', async () => {
   const { formatted, times } = await callAvailability(60);
-  // Baseline specific points
-  assert(times.includes('10:00'));
-  assert(times.includes('14:00'));
-  assert(!times.includes('09:00'));
-  assert(!times.includes('13:00'));
-  assert(!times.includes('17:00'));
-  // DRY validations
+  assert.deepEqual(times, ['09:00', '10:00', '11:00']);
+  assertSortedUnique(times);
+  assertGridAlignment(times, 60);
+  assert(formatted.startsWith('Próximos horários disponíveis'));
+});
+
+test('availability: 30-minute service on free day returns first 3 aligned slots', async () => {
+  const { times } = await callAvailability(30);
+  assert.deepEqual(times, ['09:00', '09:30', '10:00']);
+  assertSortedUnique(times);
+  assertGridAlignment(times, 30);
+});
+
+test('availability: 60-minute with a 10:00 event returns earliest valid starts (first 3)', async () => {
+  const day = nextAllowedWeekday();
+  const busy: Busy[] = [
+    { start: isoAt(day, 10, 0), end: isoAt(day, 11, 0) },
+  ];
+  const { times } = await callAvailability(60, day, busy);
+  assert.deepEqual(times, ['09:00', '11:00', '13:00']);
   assertSortedUnique(times);
   assertGridAlignment(times, 60);
   assertWithinBusiness(times, 60);
   assertNoLunchOverlap(times, 60);
-  // Keep formatted output path intact
-  assert(formatted.startsWith('Próximos horários disponíveis'));
 });
 
-test('availability: 30-minute service aligns to half-hours and respects buffer', async () => {
-  const { times } = await callAvailability(30);
-  // Morning (first slot 09:30 due to buffer)
-  assert(times.includes('09:30'));
-  assert(times.includes('10:00'));
-  assert(times.includes('10:30'));
-  assert(times.includes('11:00'));
-  // Afternoon (starts at 13:30 due to buffer)
-  assert(times.includes('13:30'));
-  assert(times.includes('14:00'));
-  // DRY validations
-  assertSortedUnique(times);
+test('availability: 30-minute with only one free slot between two events', async () => {
+  const day = nextAllowedWeekday();
+  const busy: Busy[] = [
+    { start: isoAt(day, 8, 0), end: isoAt(day, 9, 25) },
+    { start: isoAt(day, 10, 5), end: isoAt(day, 18, 0) },
+  ];
+  const { times } = await callAvailability(30, day, busy);
+  assert.deepEqual(times, ['09:30']);
   assertGridAlignment(times, 30);
   assertWithinBusiness(times, 30);
-  assertNoLunchOverlap(times, 30);
 });
 
 test('regression: 60-minute must not suggest 16:30 or 16:45', async () => {

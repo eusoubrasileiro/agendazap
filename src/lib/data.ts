@@ -41,7 +41,7 @@ export const BusinessSchema = z.object({
     // Maximum days in advance a booking can be created
     maxAdvanceDays: z.coerce.number().int().positive().default(30),
     // Single buffer applied both before and after events (minutes)
-    bufferMinutes: z.coerce.number().int().positive().default(5),
+    bufferMinutes: z.coerce.number().int().nonnegative().default(0),
   }),
   integrations: z.object({
     googleCalendar: z.object({

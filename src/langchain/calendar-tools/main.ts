@@ -35,7 +35,7 @@ export const createGoogleCalendarTools = () => {
       }
 
       const showDate = Boolean(input.dayEnd);
-      const response = "Próximos horários disponíveis:\n" +
+      const response = "Próximos horários disponíveis (até 3):\n" +
         results
           .map((d) => showDate
             ? `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
@@ -47,8 +47,8 @@ export const createGoogleCalendarTools = () => {
     },
     {
       name: "proximos_horarios_disponiveis",
-    description:
-      "Retorna próximos horários disponíveis desde startDay até endDay.",
+      description:
+      "Retorna até 3 próximos horários disponíveis desde startDay até endDay (buffer aplicado somente em volta de eventos, não nos limites do expediente/intervalo).",
     schema: nextAvailableSlot,
     }
   );
@@ -100,7 +100,7 @@ export const createGoogleCalendarTools = () => {
       const now = DateTime.now().setZone(ZONE);
       const slotSize = Math.max(5, Number(booking?.slotSizeMinutes ?? 15));
       const minNotice = Math.max(0, Number(booking?.minNoticeMinutes ?? 60));
-      const bufferMin = Math.max(0, Number(booking?.bufferMinutes ?? 5));
+      const bufferMin = Math.max(0, Number(booking?.bufferMinutes ?? 0));
       // Enforce min notice
       if (startDT.toSeconds() < now.plus({ minutes: minNotice }).toSeconds()) {
         return `Horário muito próximo. Requer antecedência mínima de ${minNotice} minutos.`;
@@ -184,7 +184,7 @@ export const createGoogleCalendarTools = () => {
       const now = DateTime.now().setZone(ZONE);
       const slotSize = Math.max(5, Number(booking?.slotSizeMinutes ?? 15));
       const minNotice = Math.max(0, Number(booking?.minNoticeMinutes ?? 60));
-      const bufferMin = Math.max(0, Number(booking?.bufferMinutes ?? 5));
+      const bufferMin = Math.max(0, Number(booking?.bufferMinutes ?? 0));
 
       // Enforce min notice
       if (startDT.toSeconds() < now.plus({ minutes: minNotice }).toSeconds()) {

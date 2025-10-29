@@ -154,3 +154,16 @@ Launch `npm run client` and use the arrow keys/enter to pick an action; the CLI 
 - Add smoke tests that run the CLI in CI against mocked HTTP responses.
 
 This harness keeps the feedback loop tight so we can validate OAuth, LangGraph behaviour, and Cloudflare routing before promoting changes to the main `saas-ai-agent-calendar` repository.
+
+## Calendar Tools – Availability Design
+
+The `proximos_horarios_disponiveis` tool computes available start times given a date range and service duration.
+
+- Event-only buffer: The configured `booking.bufferMinutes` is applied around existing calendar events only. It is not enforced against business-hours boundaries or lunch boundaries. Default is `0` (cleanup/prep assumed inside service duration). This matches typical salon scheduling expectations.
+- Business hours and lunch: The business day window (e.g., 09:00–18:00) is respected; lunch is treated as a blocked interval (e.g., 12:00–13:00). No extra padding is added by default.
+- Grid alignment: Start times align to the least common multiple of `slotSizeMinutes` and the service duration (e.g., 15 and 60 → 60-minute grid).
+- Min notice: The earliest returned slot respects `booking.minNoticeMinutes` from “now”.
+- Max advance: The search window is clipped to `booking.maxAdvanceDays`.
+- Suggestions cap: At most 3 suggestions are returned, ordered from earliest to latest.
+
+Example (free day, 09:00–18:00, lunch 12:00–13:00, 60 minutes): `09:00`, `10:00`, `11:00` (limited to 3). For 30 minutes: `09:00`, `09:30`, `10:00`.
