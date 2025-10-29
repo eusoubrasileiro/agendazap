@@ -32,6 +32,17 @@ export const BusinessSchema = z.object({
   businessType: BusinessTypeSchema,
   businessHours: BusinessHoursSchema,
   services: z.array(ServiceSchema).min(1, "business.services must contain at least one service"),
+  // Booking rules controlling grid alignment and constraints
+  booking: z.object({
+    // Grid size for start times (minutes). Example: 15 → 09:00, 09:15, 09:30...
+    slotSizeMinutes: z.coerce.number().int().positive().default(15),
+    // Minimum advance time from now before a booking can start (minutes)
+    minNoticeMinutes: z.coerce.number().int().positive().default(60),
+    // Maximum days in advance a booking can be created
+    maxAdvanceDays: z.coerce.number().int().positive().default(30),
+    // Single buffer applied both before and after events (minutes)
+    bufferMinutes: z.coerce.number().int().positive().default(5),
+  }),
   integrations: z.object({
     googleCalendar: z.object({
       connected: z.boolean().default(false),

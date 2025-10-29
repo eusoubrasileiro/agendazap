@@ -17,26 +17,18 @@ export const parseIsoDateTimeString = (input: string): DateTime => {
   const dt = DateTime.fromISO(input.trim(), { zone: ZONE });
   if (!dt.isValid) throw new Error(`ISO 8601 string Inválida!: "${input}"`);
   // Keep as DateTime in business timezone; convert to UTC only at API boundaries
-  return dt.setZone(ZONE);
+  return dt;
 };
 
 // Parse a YYYY-MM-DD date, keep only the date component, and re-emit as YYYY-MM-DD.
-export const parseDateLikeString = (input: string): string => {
+export const parseDateLikeString = (input: string): DateTime => {
   const trimmed = input.trim();
   // Strict YYYY-MM-DD validation via Luxon
   const dt = DateTime.fromISO(trimmed, { zone: ZONE });
   if (!dt.isValid || !( /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ))
     throw new Error(`Date string Inválida!: "${input}"`);
-  return dt.toFormat("yyyy-LL-dd");
+  return dt;
 };
-
-// Helpers to compute local day boundaries in the business timezone
-export const startOfDay = (ymd: string) =>
-  DateTime.fromISO(ymd, { zone: ZONE }).startOf("day");
-export const setBusinessStart = (dt: DateTime, hour: number) =>
-  dt.set({ hour, minute: 0, second: 0, millisecond: 0 });
-export const setBusinessEnd = (dt: DateTime, hour: number) =>
-  dt.set({ hour, minute: 0, second: 0, millisecond: 0 });
 
 
 // --- Tool: List Events ----
@@ -60,7 +52,7 @@ export function formatEvent(event: calendar_v3.Schema$Event): string {
 
 // DRY helper to resolve Google Calendar client + selected calendar + caller id
 export function resolveToolContext(config: any):
-    | { calendar: calendar_v3.Calendar; calendarId: string; costumerId: string; startOfBusinessHours: number; endOfBusinessHours: number }
+    | { calendar: calendar_v3.Calendar; calendarId: string; costumerId: string; startOfBusinessHours: number; endOfBusinessHours: number; booking: { slotSizeMinutes: number; minNoticeMinutes: number; maxAdvanceDays: number; bufferMinutes: number }; lunchBreak?: { startHour: number; startMinute: number; endHour: number; endMinute: number } }
     | { error: string } {
     const agentConfigId = config.context?.agent_config_id as string | undefined;
     if (!agentConfigId) {
@@ -95,7 +87,29 @@ export function resolveToolContext(config: any):
         };
         const startOfBusinessHours = parseHour(startStr);
         const endOfBusinessHours = parseHour(endStr);
-        return { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours };
+        // parse optional lunch break
+        const lb = cfg.business?.businessHours?.launchBreak;
+        const parseHM = (s: string): [number, number] | null => {
+          const m = /^(\d{2}):(\d{2})$/.exec(s.trim());
+          if (!m) return null;
+          const h = Number(m[1]);
+          const min = Number(m[2]);
+          if (!Number.isFinite(h) || !Number.isFinite(min)) return null;
+          return [h, min];
+        };
+        const lunchBreak = lb ? (() => {
+          const sh = parseHM(lb.start);
+          const eh = parseHM(lb.end);
+          if (!sh || !eh) return undefined;
+          return { startHour: sh[0], startMinute: sh[1], endHour: eh[0], endMinute: eh[1] };
+        })() : undefined;
+        const booking = {
+          slotSizeMinutes: Number(cfg.business?.booking?.slotSizeMinutes ?? 15),
+          minNoticeMinutes: Number(cfg.business?.booking?.minNoticeMinutes ?? 60),
+          maxAdvanceDays: Number(cfg.business?.booking?.maxAdvanceDays ?? 90),
+          bufferMinutes: Number(cfg.business?.booking?.bufferMinutes ?? 5),
+        };
+        return { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak };
     } catch (error) {
         logger.error(`Falha ao obter calendar, business hours: ${(error as Error).message}`, {
         error,
