@@ -1,3 +1,10 @@
+// Availability tests for proximos_horarios_disponiveis
+//
+// Key behaviors under test:
+// - Event-only buffer: buffers expand existing events only (not day/lunch bounds)
+// - Grid alignment: starts align to lcm(slotSize, duration)
+// - Max suggestions: only the first 3 sorted slots are returned
+// - Business hours + lunch: slots must fit entirely within the window and not overlap lunch
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DateTime } from 'luxon';
@@ -8,6 +15,7 @@ import { defaultBusinessHours, createNormalizedBusiness, businessTypePresets } f
 import { lcm } from '../src/langchain/calendar-tools/free-slots';
 
 // Minimal fake Calendar client duck-typed to googleapis calendar_v3.Calendar
+// Pass a busyMap per calendarId to simulate freebusy results.
 type Busy = { start: string; end: string };
 function makeFakeCalendar(busyMap: Record<string, Busy[]> = {}) {
   return {
@@ -30,6 +38,7 @@ function makeFakeCalendar(busyMap: Record<string, Busy[]> = {}) {
 // Shared agent config for tests
 const calendarId = 'primary';
 // Build a normalized business config using presets + defaults
+// Defaults: bufferMinutes = 0 (cleanup inside duration) and lunch 12:00–13:00
 const baseBusiness = createNormalizedBusiness({
   name: 'Test Biz',
   businessType: businessTypePresets.salon.businessType,
@@ -78,6 +87,7 @@ const mkCtx = (calendar: any) => {
   } as const;
 };
 
+// Format JS Dates into HH:mm in business timezone for assertions
 const formatTimes = (dates: Date[]): string[] =>
   dates.map(d => DateTime.fromJSDate(d).setZone(ZONE).toFormat('HH:mm'));
 
@@ -143,9 +153,17 @@ const assertNoLunchOverlap = (times: string[], durationMinutes: number) => {
   }
 };
 
-const isoAt = (day: string, h: number, m = 0) =>
-  DateTime.fromISO(`${day}T${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:00`, { zone: ZONE }).toISO();
+// Build ISO strings in local business timezone. Assert non-null to satisfy TS.
+const isoAt = (day: string, h: number, m = 0): string => {
+  const out = DateTime
+    .fromISO(`${day}T${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:00`, { zone: ZONE })
+    .toISO();
+  if (!out) throw new Error('Invalid ISO for test input');
+  return out;
+};
 
+// Free day, 60 minutes:
+// Expect the first 3 aligned starts before lunch: 09:00, 10:00, 11:00
 test('availability: 60-minute service on free day returns first 3 aligned slots (event-only buffer)', async () => {
   const { formatted, times } = await callAvailability(60);
   assert.deepEqual(times, ['09:00', '10:00', '11:00']);
@@ -154,6 +172,8 @@ test('availability: 60-minute service on free day returns first 3 aligned slots 
   assert(formatted.startsWith('Próximos horários disponíveis'));
 });
 
+// Free day, 30 minutes:
+// Expect the first 3 aligned starts starting at open: 09:00, 09:30, 10:00
 test('availability: 30-minute service on free day returns first 3 aligned slots', async () => {
   const { times } = await callAvailability(30);
   assert.deepEqual(times, ['09:00', '09:30', '10:00']);
@@ -161,6 +181,8 @@ test('availability: 30-minute service on free day returns first 3 aligned slots'
   assertGridAlignment(times, 30);
 });
 
+// Single event 10:00–11:00 (no buffer default):
+// Expect 09:00, 11:00, 13:00 as first three starts
 test('availability: 60-minute with a 10:00 event returns earliest valid starts (first 3)', async () => {
   const day = nextAllowedWeekday();
   const busy: Busy[] = [
@@ -174,6 +196,8 @@ test('availability: 60-minute with a 10:00 event returns earliest valid starts (
   assertNoLunchOverlap(times, 60);
 });
 
+// Two events squeezing morning so only 09:30 fits before the second:
+// 08:00–09:25 and 10:05–18:00 → only 09:30 remains
 test('availability: 30-minute with only one free slot between two events', async () => {
   const day = nextAllowedWeekday();
   const busy: Busy[] = [
