@@ -3,9 +3,10 @@ import type { AgentConfig } from "../../lib/types";
 import { type calendar_v3 } from "googleapis";
 import { getGoogleCalendarClient } from "@routes/google-oauth";
 import { logger } from "logger";
+import { normalizeAllowedWeekdays } from "./weekdays";
 
-// Single source of truth for local business timezone
-export const ZONE = "America/Sao_Paulo";
+// Single source of truth for local business timezone (configurable for deployments)
+export const ZONE = process.env.BUSINESS_TIMEZONE ?? "America/Sao_Paulo";
 
 // Resolver registry to fetch AgentConfig by id without importing server modules
 let resolveAgentConfig: ((id: string) => AgentConfig | undefined) | null = null;
@@ -61,7 +62,7 @@ export function formatEventForViewer(
 
 // DRY helper to resolve Google Calendar client + selected calendar + caller id
 export function resolveToolContext(config: any):
-    | { calendar: calendar_v3.Calendar; calendarId: string; costumerId: string; startOfBusinessHours: number; endOfBusinessHours: number; booking: { slotSizeMinutes: number; minNoticeMinutes: number; maxAdvanceDays: number; bufferMinutes: number }; lunchBreak?: { startHour: number; startMinute: number; endHour: number; endMinute: number } }
+    | { calendar: calendar_v3.Calendar; calendarId: string; costumerId: string; startOfBusinessHours: number; endOfBusinessHours: number; booking: { slotSizeMinutes: number; minNoticeMinutes: number; maxAdvanceDays: number; bufferMinutes: number }; lunchBreak?: { startHour: number; startMinute: number; endHour: number; endMinute: number }; allowedWeekdays: Set<number> }
     | { error: string } {
     const agentConfigId = config.context?.agent_config_id as string | undefined;
     if (!agentConfigId) {
@@ -118,7 +119,8 @@ export function resolveToolContext(config: any):
           maxAdvanceDays: Number(cfg.business?.booking?.maxAdvanceDays ?? 90),
           bufferMinutes: Number(cfg.business?.booking?.bufferMinutes ?? 0),
         };
-        return { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak };
+        const allowedWeekdays = normalizeAllowedWeekdays(cfg.business?.businessHours?.days as unknown as string[]);
+        return { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays };
     } catch (error) {
         logger.error(`Falha ao obter calendar, business hours: ${(error as Error).message}`, {
         error,

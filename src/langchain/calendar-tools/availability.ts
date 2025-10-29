@@ -1,6 +1,7 @@
 import { DateTime } from "luxon";
 import { Interval, invertToFree, mergeBusy, toDate, subtractIntervals, lcm, alignForward } from "./free-slots";
 import { ZONE } from "./utils";
+import { isAllowedWeekday } from "./weekdays";
 import type { BookingConfig } from "../../lib/types";
 import type { calendar_v3 } from "googleapis";
 
@@ -18,6 +19,7 @@ export type AvailabilityContext = {
   endOfBusinessHours: number;
   booking: BookingConfig;
   lunchBreak?: NormalizedLunchBreak;
+  allowedWeekdays: Set<number>;
 };
 
 export type AvailabilityInput = {
@@ -31,121 +33,114 @@ export async function computeNextAvailableSlots(
   ctx: AvailabilityContext,
   input: AvailabilityInput,
 ): Promise<Date[]> {
-  const { calendar, calendarId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak } = ctx;
+  const { calendar, calendarId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays } = ctx;
   const now = DateTime.now().setZone(ZONE);
   const { durationMinutes } = input;
 
-  // start businessHours boundary
-  let startDT = input.dayStart.set({ hour: startOfBusinessHours });
-  // Today after hours: early exit support handled by limiting window below
-  if (!input.dayEnd && now.hasSame(startDT, "day") && now.hour >= endOfBusinessHours) {
-    return [];
-  }
-  // If user asked for today align to now or next day start if past hours
-  if (now.hasSame(startDT, "day")) {
-    if (now.hour >= endOfBusinessHours) {
-      startDT = startDT.plus({ days: 1 }).set({ hour: startOfBusinessHours });
-    } else {
-      startDT = DateTime.now().setZone(ZONE);
-    }
-  }
-
-  // end businessHours boundary or empty endDay
-  let endDT = input.dayEnd
-    ? input.dayEnd.set({ hour: endOfBusinessHours })
-    : startDT.set({ hour: endOfBusinessHours });
-  // Enforce max advance window - maximos dias de antecedência
-  const maxAdvanceLimit = now.plus({ days: booking.maxAdvanceDays });
-  endDT = endDT > maxAdvanceLimit ? maxAdvanceLimit : endDT;
-
-  // 1) Consulta free/busy
-  const fb = await calendar.freebusy.query({
-    requestBody: {
-      timeMin: startDT.toUTC().toISO(),
-      timeMax: endDT.toUTC().toISO(),
-      timeZone: ZONE,
-      items: [{ id: calendarId }],
-    },
-  });
-
-  const day: Interval = { start: startDT.toJSDate(), end: endDT.toJSDate() };
-  const raw = fb.data.calendars?.[calendarId]?.busy ?? [];
-  const busy: Interval[] = raw.map((b: any) => ({ start: toDate(b.start), end: toDate(b.end) }));
-  // Event-only buffer: expand only around existing events, not at day/lunch boundaries
-  const bufferMs = booking.bufferMinutes * 60_000;
-  const expandedBusy: Interval[] = busy.map(iv => ({
-    start: new Date(iv.start.getTime() - bufferMs),
-    end: new Date(iv.end.getTime() + bufferMs),
-  }));
-  type BusyWithFlags = Interval & { fromStart?: boolean; toEnd?: boolean };
-  let free = invertToFree(mergeBusy(expandedBusy), day) as BusyWithFlags[]; // sorted from earlier to later
-
-  // cap end of free slots to business hours
-  for (const slot of free) {
-    if (slot.start.getHours() < startOfBusinessHours) {
-      slot.start.setHours(startOfBusinessHours, 0, 0, 0);
-      slot.fromStart = true;
-    }
-    if (slot.end.getHours() > endOfBusinessHours) {
-      slot.end.setHours(endOfBusinessHours, 0, 0, 0);
-      slot.toEnd = true;
-    }
-  }
-
-  // Remove lunch break from free intervals, if configured
-  if (lunchBreak) {
-    const blocks: Interval[] = [];
-    let d = startDT.startOf("day");
-    const last = endDT;
-    while (d <= last) {
-      const lbStart = d.set({ hour: lunchBreak.startHour, minute: lunchBreak.startMinute, second: 0, millisecond: 0 }).toJSDate();
-      const lbEnd = d.set({ hour: lunchBreak.endHour, minute: lunchBreak.endMinute, second: 0, millisecond: 0 }).toJSDate();
-      if (lbEnd > lbStart) {
-        blocks.push({ start: lbStart, end: lbEnd });
-      }
-      d = d.plus({ days: 1 });
-    }
-    free = subtractIntervals(free, blocks) as BusyWithFlags[];
-  }
-
-  // 2) Greedy "earliest fit"
-  // Earliest start must respect min notice
-  const earliest = new Date(
-    Math.max(
-      day.start.getTime(),
-      now.plus({ minutes: booking.minNoticeMinutes }).toJSDate().getTime(),
-    ),
-  );
   const needMs = durationMinutes * 60_000;
-
-  // Enumerate all grid-aligned starts inside each free gap
-  // compute lcm for service-aligned stepping
-  const serviceStepMinutes = (() => {
-    const base = Math.max(booking.slotSizeMinutes, durationMinutes);
-    return lcm(booking.slotSizeMinutes, durationMinutes);
-  })();
-
-  // Limit returned suggestions to a small, actionable set
+  const stepMin = lcm(booking.slotSizeMinutes, durationMinutes);
+  const bufferMs = booking.bufferMinutes * 60_000;
   const maxSuggestions = 3;
   const results: Date[] = [];
-  outer: for (const gap of free) {
-    let cursor = new Date(Math.max(gap.start.getTime(), earliest.getTime()));
-    // Anchor to the business start for the gap day
-    const anchor = DateTime.fromJSDate(cursor).set({ hour: startOfBusinessHours, minute: 0, second: 0, millisecond: 0 }).toJSDate();
-    // Align forward to next service-aligned tick relative to anchor
-    cursor = alignForward(cursor, serviceStepMinutes, anchor);
-    while (true) {
-      const end = new Date(cursor.getTime() + needMs);
-      // Event-only buffer: by construction, free gaps already incorporate buffers around events.
-      // Do not enforce buffer against day/lunch boundaries here.
-      if (cursor >= gap.start && end <= gap.end) {
-        results.push(new Date(cursor.getTime()));
-        if (results.length >= maxSuggestions) break outer;
+
+  const maxAdvanceLimit = now.plus({ days: booking.maxAdvanceDays }).endOf("day");
+
+  // ============================================================
+  // === Main helper: compute availability for a single day   ===
+  // ============================================================
+  const computeForDay = async (dayDate: DateTime) => {
+    // Skip disallowed days
+    if (!isAllowedWeekday(dayDate, allowedWeekdays)) return;
+
+    // Business hours boundaries
+    let dayStart = dayDate.set({ hour: startOfBusinessHours });
+    const dayEnd = dayDate.set({ hour: endOfBusinessHours });
+
+    // If this day is today
+    if (now.hasSame(dayStart, "day")) {
+      if (now.hour >= endOfBusinessHours) {
+        return; // but after business hours, skip
+      } else { // restrict to search to now onwards
+        dayStart = DateTime.now().setZone(ZONE);
       }
-      // Next grid slot for this service
-      cursor = new Date(cursor.getTime() + serviceStepMinutes * 60_000);
-      if (cursor.getTime() + needMs > gap.end.getTime()) break; // no space left in this gap
     }
+
+    // Bounds for freebusy query limited to business hours
+    const fb = await calendar.freebusy.query({
+      requestBody: {
+        timeMin: dayStart.toUTC().toISO(),
+        timeMax: dayEnd.toUTC().toISO(),
+        timeZone: ZONE,
+        items: [{ id: calendarId }],
+      },
+    });
+
+    const raw = fb.data.calendars?.[calendarId]?.busy ?? [];
+    const busy: Interval[] = raw.map((b: any) => ({ start: toDate(b.start), end: toDate(b.end) }));
+    // Event-only buffers
+    const expandedBusy: Interval[] = busy.map(iv => ({
+      start: new Date(iv.start.getTime() - bufferMs),
+      end: new Date(iv.end.getTime() + bufferMs),
+    }));
+
+    // Free intervals inside business hours window
+    const dayInterval: Interval = { start: dayStart.toJSDate(), end: dayEnd.toJSDate() };
+    let free = invertToFree(mergeBusy(expandedBusy), dayInterval);
+
+    // Subtract lunch break blocks
+    if (lunchBreak) {
+      const lbStart = dayDate.set({ hour: lunchBreak.startHour, minute: lunchBreak.startMinute, second: 0, millisecond: 0 }).toJSDate();
+      const lbEnd = dayDate.set({ hour: lunchBreak.endHour, minute: lunchBreak.endMinute, second: 0, millisecond: 0 }).toJSDate();
+      if (lbEnd > lbStart) {
+        free = subtractIntervals(free, [{ start: lbStart, end: lbEnd }]);
+      }
+    }
+    // Greedy "earliest fit"
+    // Earliest start must respect min notice and daily window
+    const earliest = new Date(
+      Math.max(
+        dayInterval.start.getTime(),
+        now.plus({ minutes: booking.minNoticeMinutes }).toJSDate().getTime(),
+      ),
+    );
+
+    // Enumerate aligned starts inside each free gap
+    outer: for (const gap of free) {
+      let cursor = new Date(Math.max(gap.start.getTime(), earliest.getTime()));
+      const anchor = dayStart.toJSDate();
+      cursor = alignForward(cursor, stepMin, anchor);
+      while (true) {
+        const end = new Date(cursor.getTime() + needMs);
+        if (cursor >= gap.start && end <= gap.end) {
+          results.push(new Date(cursor.getTime()));
+          if (results.length >= maxSuggestions) break outer;
+        }
+        cursor = new Date(cursor.getTime() + stepMin * 60_000);
+        if (cursor.getTime() + needMs > gap.end.getTime()) break; // no space left
+      }
+    }
+  };
+
+  // Single-day query: compute for that day; if today after-hours, roll to next allowed day
+  if (!input.dayEnd) {
+    let dayDate = input.dayStart.startOf("day");
+    // If request is for today but we are at/after end of business hours, move forward
+    if (now.hasSame(dayDate, "day") && now.hour >= endOfBusinessHours) {
+      do {
+        dayDate = dayDate.plus({ days: 1 });
+      } while (!isAllowedWeekday(dayDate, allowedWeekdays) && dayDate <= maxAdvanceLimit);
+      if (dayDate > maxAdvanceLimit) return [];
+    } 
+    await computeForDay(dayDate);
+    return results;
+  }
+
+  // Multi-day query: iterate day by day, skipping disallowed days, until 3 options found or range exhausted
+  let d = input.dayStart.startOf("day");
+  const until = DateTime.min(input.dayEnd.endOf("day"), maxAdvanceLimit);
+  while (d <= until && results.length < maxSuggestions) {
+    await computeForDay(d);
+    d = d.plus({ days: 1 });
   }
 
   return results;

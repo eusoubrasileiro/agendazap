@@ -7,12 +7,13 @@
 // - Business hours + lunch: slots must fit entirely within the window and not overlap lunch
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DateTime } from 'luxon';
+import { DateTime, Settings } from 'luxon';
 
 import { computeNextAvailableSlots } from '../src/langchain/calendar-tools/availability';
 import { ZONE } from '../src/langchain/calendar-tools/utils';
 import { defaultBusinessHours, createNormalizedBusiness, businessTypePresets } from '../src/lib/data';
 import { lcm } from '../src/langchain/calendar-tools/free-slots';
+import { normalizeAllowedWeekdays } from '../src/langchain/calendar-tools/weekdays';
 
 // Minimal fake Calendar client duck-typed to googleapis calendar_v3.Calendar
 // Pass a busyMap per calendarId to simulate freebusy results.
@@ -84,6 +85,7 @@ const mkCtx = (calendar: any) => {
       const [eh, em] = parseHM(lb.end);
       return { startHour: sh, startMinute: sm, endHour: eh, endMinute: em };
     })() : undefined,
+    allowedWeekdays: normalizeAllowedWeekdays(baseBusiness.businessHours.days),
   } as const;
 };
 
@@ -214,4 +216,68 @@ test('regression: 60-minute must not suggest 16:30 or 16:45', async () => {
   const { times } = await callAvailability(60);
   assert(!times.includes('16:30'));
   assert(!times.includes('16:45'));
+});
+
+test('availability: single-day after-hours today rolls to next allowed weekday', async () => {
+  // Freeze time to a weekday at 19:30 local (after endOfBusinessHours=18:00)
+  const prevNow = Settings.now;
+  try {
+    // Choose a base weekday (Mon–Fri). If today is weekend, jump to next Monday.
+    let base = DateTime.now().setZone(ZONE);
+    if (base.weekday > 5) {
+      base = base.plus({ days: 8 - base.weekday });
+    }
+    const fakeNow = base.set({ hour: 19, minute: 30, second: 0, millisecond: 0 });
+    Settings.now = () => fakeNow.toMillis();
+
+    const inputDay = fakeNow.startOf('day').toFormat('yyyy-LL-dd');
+    const { times, results } = await callAvailability(60, inputDay);
+
+    // Should roll to next allowed weekday and still return the earliest three morning slots
+    assert.deepEqual(times, ['09:00', '10:00', '11:00']);
+
+    // Verify suggestions are not on the input day (spill into next day)
+    const inputDayDT = DateTime.fromISO(inputDay, { zone: ZONE }).startOf('day');
+    const spill = results.some(d => !DateTime.fromJSDate(d).hasSame(inputDayDT, 'day'));
+    assert.equal(spill, true, 'results should be on a different day than input');
+  } finally {
+    Settings.now = prevNow;
+  }
+});
+
+// Weekend handling
+function nextSaturday(daysFromNow = 1): string {
+  let dt = DateTime.now().plus({ days: daysFromNow });
+  while (dt.weekday !== 6) dt = dt.plus({ days: 1 });
+  return dt.toFormat('yyyy-LL-dd');
+}
+
+test('availability: single-day on weekend returns empty when Mon–Fri allowed', async () => {
+  const day = nextSaturday();
+  const { times } = await callAvailability(60, day);
+  assert.equal(times.length, 0);
+});
+
+async function callAvailabilityRange(
+  durationMinutes: number,
+  dayStartISO: string,
+  dayEndISO: string,
+  busy?: Busy[],
+) {
+  const calendar = makeFakeCalendar(busy ? { [calendarId]: busy } : {});
+  const ctx = mkCtx(calendar);
+  const results = await computeNextAvailableSlots(ctx, {
+    dayStart: DateTime.fromISO(dayStartISO, { zone: ZONE }),
+    dayEnd: DateTime.fromISO(dayEndISO, { zone: ZONE }),
+    durationMinutes,
+  });
+  return formatTimes(results);
+}
+
+test('availability: multi-day range skips weekend and returns Monday slots', async () => {
+  // Start on Saturday, end on next Monday; expect first three Monday slots
+  const sat = nextSaturday();
+  const mon = DateTime.fromISO(sat, { zone: ZONE }).plus({ days: 2 }).toFormat('yyyy-LL-dd');
+  const times = await callAvailabilityRange(60, sat, mon);
+  assert.deepEqual(times, ['09:00', '10:00', '11:00']);
 });

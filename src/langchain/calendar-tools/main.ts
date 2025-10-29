@@ -21,6 +21,7 @@ export const createGoogleCalendarTools = () => {
           endOfBusinessHours: ctx.endOfBusinessHours,
           booking: ctx.booking,
           lunchBreak: ctx.lunchBreak,
+          allowedWeekdays: ctx.allowedWeekdays,
         },
         {
           dayStart: input.dayStart,
@@ -33,7 +34,9 @@ export const createGoogleCalendarTools = () => {
         return "Sem horários disponíveis no período.";
       }
 
-      const showDate = Boolean(input.dayEnd);
+      // Show date when multi-day search OR when suggestions spill into a different day than requested
+      const inputDay = input.dayStart.startOf('day');
+      const showDate = Boolean(input.dayEnd) || results.some(d => !DateTime.fromJSDate(d).hasSame(inputDay, 'day'));
       const response = "Próximos horários disponíveis (até 3):\n" +
         results
           .map((d) => showDate
@@ -89,7 +92,7 @@ export const createGoogleCalendarTools = () => {
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak } = ctx;
+      const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays } = ctx;
 
       const summary = input.summary + ` - ${input.clientName}`;
       // Compute time range in the business timezone
@@ -100,6 +103,10 @@ export const createGoogleCalendarTools = () => {
       const slotSize = Math.max(5, Number(booking?.slotSizeMinutes ?? 15));
       const minNotice = Math.max(0, Number(booking?.minNoticeMinutes ?? 60));
       const bufferMin = Math.max(0, Number(booking?.bufferMinutes ?? 0));
+      // Enforce weekday policy
+      if (!allowedWeekdays.has(startDT.weekday)) {
+        return `Dia selecionado (${startDT.toFormat('cccc')}) não faz parte dos dias de funcionamento.`;
+      }
       // Enforce min notice
       if (startDT.toSeconds() < now.plus({ minutes: minNotice }).toSeconds()) {
         return `Horário muito próximo. Requer antecedência mínima de ${minNotice} minutos.`;
@@ -176,7 +183,7 @@ export const createGoogleCalendarTools = () => {
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak } = ctx;;
+      const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays } = ctx;;
       // Compute time range in the business timezone
       const startDT = input.startTime;
       const endDT = input.endTime;
@@ -184,6 +191,10 @@ export const createGoogleCalendarTools = () => {
       const slotSize = Math.max(5, Number(booking?.slotSizeMinutes ?? 15));
       const minNotice = Math.max(0, Number(booking?.minNoticeMinutes ?? 60));
       const bufferMin = Math.max(0, Number(booking?.bufferMinutes ?? 0));
+      // Enforce weekday policy
+      if (!allowedWeekdays.has(startDT.weekday)) {
+        return `Dia selecionado (${startDT.toFormat('cccc')}) não faz parte dos dias de funcionamento.`;
+      }
 
       // Enforce min notice
       if (startDT.toSeconds() < now.plus({ minutes: minNotice }).toSeconds()) {
