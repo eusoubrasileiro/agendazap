@@ -8,8 +8,6 @@ export { registerAgentConfigResolver } from "./utils";
 export const createGoogleCalendarTools = () => {
 
   // --- Tool: Check Availability ----
-  // TODO:
-  // 1. use ctx to get working hours from context/config
   const proximosHorariosDisponiveis = tool(
     async (input, config) => {
       const ctx = resolveToolContext(config);
@@ -117,8 +115,8 @@ export const createGoogleCalendarTools = () => {
       const { calendar, calendarId } = ctx;
       const parsed = scheduleEventSchema.parse(input);
       // Compute time range in the business timezone
-      const startDT = DateTime.fromISO(parsed.timeStart).setZone(ZONE);
-      const endDT = DateTime.fromISO(parsed.timeEnd).setZone(ZONE);
+      const startDT = parsed.timeStart;
+      const endDT = parsed.timeEnd;
       const response = await calendar.events.list(
         {
           calendarId,
@@ -152,7 +150,7 @@ export const createGoogleCalendarTools = () => {
       const parsed = createEventSchema.parse(input);
       const summary = parsed.summary + ` - ${parsed.clientName}`;
       // Compute time range in the business timezone
-      const startDT = DateTime.fromISO(parsed.startTime).setZone(ZONE);
+      const startDT = parsed.startTime;
       const endDT = startDT.plus({ minutes: parsed.durationMinutes });
 
       // Check if within business hours (in local business timezone)
@@ -190,12 +188,20 @@ export const createGoogleCalendarTools = () => {
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId, costumerId } = ctx;
+      const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours } = ctx;
 
       const parsed = rescheduleEventSchema.parse(input);
       // Compute time range in the business timezone
-      const startDT = DateTime.fromISO(parsed.startTime).setZone(ZONE);
-      const endDT = DateTime.fromISO(parsed.endTime).setZone(ZONE);
+      const startDT = parsed.startTime;
+      const endDT = parsed.endTime;
+
+      // Check if within business hours
+      if (startDT.hour < startOfBusinessHours || startDT.hour >= endOfBusinessHours) {
+        return `Horário de início (${startDT.toFormat('HH:mm')}) fora do horário comercial (${startOfBusinessHours}:00 - ${endOfBusinessHours}:00).`;
+      }
+      if (endDT.hour < startOfBusinessHours || endDT.hour > endOfBusinessHours || (endDT.hour === endOfBusinessHours && endDT.minute > 0)) {
+        return `Horário de término (${endDT.toFormat('HH:mm')}) fora do horário comercial (${startOfBusinessHours}:00 - ${endOfBusinessHours}:00).`;
+      }
       // Permission check: verify event ownership matches current costumer
       const ok = await assertEventOwnership(calendar, calendarId, parsed.ID, costumerId);
       if (ok !== true) return ok;

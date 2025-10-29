@@ -55,11 +55,9 @@ export const nextAvailableSlot = z.object({
   // --- Tool: Criar Agendamento ----
 export const createEventSchema = z.object({
     startTime: isoDateTimeString(
-      "Início (ISO 8601, e.g., 2024-01-15T09:00:00)"      
-    ).refine(       
-      // check what must be true, the predicate
-      // refine is true if date > now, if not! hence message is shown
-      (val) => DateTime.fromISO(val, { zone: ZONE }) > DateTime.now().setZone(ZONE), 
+      "Início (ISO 8601, e.g., 2024-01-15T09:00:00)"
+    ).refine(
+      (val) => val.toSeconds() > DateTime.now().setZone(ZONE).toSeconds(),
       {
       message: 
         "Horário de início deve ser no futuro; agora é " + 
@@ -78,8 +76,7 @@ export const scheduleEventSchema = z
     timeStart: isoDateTimeString(
       "Início (ISO 8601, e.g., 2024-01-15T09:00:00)"
     ).refine(
-      // check what must be true, the predicate
-      (val) => DateTime.fromISO(val, { zone: ZONE }) > DateTime.now().setZone(ZONE),
+      (val) => val.toSeconds() > DateTime.now().setZone(ZONE).toSeconds(),
       {
         message:
           "Horário de início deve ser no futuro; agora é " +
@@ -91,8 +88,8 @@ export const scheduleEventSchema = z
     ),
   })
   .superRefine((obj, ctx) => {
-    const start = DateTime.fromISO(obj.timeStart).setZone(ZONE);
-    const end = DateTime.fromISO(obj.timeEnd).setZone(ZONE);
+    const start = obj.timeStart;
+    const end = obj.timeEnd;
     if (end <= start) { // check what is wrong
       ctx.addIssue({
         path: ["timeEnd"],
@@ -110,8 +107,7 @@ export const rescheduleEventSchema = z
     startTime: isoDateTimeString(
       "Novo início (ISO 8601, e.g., 2024-01-15T09:30:00)"
     ).refine(
-      // check what must be true, the predicate
-      (val) => DateTime.fromISO(val, { zone: ZONE }) > DateTime.now().setZone(ZONE),
+      (val) => val.toSeconds() > DateTime.now().setZone(ZONE).toSeconds(),
       {
         message:
           "Horário de início deve ser no futuro; agora é " +
@@ -123,9 +119,7 @@ export const rescheduleEventSchema = z
     ),
   })
   .superRefine((obj, ctx) => {
-    const start = DateTime.fromISO(obj.startTime).setZone(ZONE);
-    const end = DateTime.fromISO(obj.endTime).setZone(ZONE);
-    if (end <= start) { // check what is wrong
+    if (obj.endTime <= obj.startTime) { // check what is wrong
       ctx.addIssue({
         path: ["endTime"],
         code: z.ZodIssueCode.custom,

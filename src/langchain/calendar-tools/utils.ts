@@ -13,11 +13,11 @@ export function registerAgentConfigResolver(fn: (id: string) => AgentConfig | un
   resolveAgentConfig = fn;
 }
 
-export const parseIsoDateTimeString = (input: string): string => {
+export const parseIsoDateTimeString = (input: string): DateTime => {
   const dt = DateTime.fromISO(input.trim(), { zone: ZONE });
   if (!dt.isValid) throw new Error(`ISO 8601 string Inválida!: "${input}"`);
-  // Normalize to UTC for API calls and storage
-  return dt.toUTC().toISO();
+  // Keep as DateTime in business timezone; convert to UTC only at API boundaries
+  return dt.setZone(ZONE);
 };
 
 // Parse a YYYY-MM-DD date, keep only the date component, and re-emit as YYYY-MM-DD.
