@@ -8,7 +8,8 @@
     "dev": "tsx watch src/main.ts",
     "debug": "node --inspect ../node_modules/tsx/dist/cli.mjs watch src/main.ts",
     "client": "tsx src/cli/client.ts",
-    "client:watch": "tsx watch src/cli/client.ts"
+    "client:watch": "tsx watch src/cli/client.ts",
+    "test": "tsx --test"
   },
   "dependencies": {
     "@langchain/core": "^1.0.1",

@@ -6,3 +6,6 @@ export interface AgentConfig {
   owner_id: string;         // Business owner (used for Google OAuth linkage)
   business: Business;       // Structured business config
 }
+
+// Shared calendar booking shape reused by tools
+export type BookingConfig = Business["booking"];
