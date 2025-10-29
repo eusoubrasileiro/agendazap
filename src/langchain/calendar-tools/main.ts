@@ -1,8 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import { DateTime } from "luxon";
-import { Interval, invertToFree, mergeBusy, toDate, ceilToStep, subtractIntervals, lcm, alignForward } from "./free-slots";
 import { scheduleEventSchema, nextAvailableSlot, createEventSchema, rescheduleEventSchema, cancelEventSchema } from "./schemas";
-import { resolveToolContext, formatEvent, ZONE, assertEventOwnership } from "./utils";
+import { resolveToolContext, formatEventForViewer, ZONE, assertEventOwnership } from "./utils";
 import { computeNextAvailableSlots } from "./availability";
 export { registerAgentConfigResolver } from "./utils";
 
@@ -76,12 +75,12 @@ export const createGoogleCalendarTools = () => {
       if (events.length === 0)
         return "Nenhum evento encontrado.";
 
-      const summary = events.map(formatEvent).join("\n");
+      const summary = events.map(ev => formatEventForViewer(ev, ctx.costumerId)).join("\n");
       return `Encontrado ${events.length} evento(s):\n${summary}`;
     },
     {
       name: "busca_agendamentos_id",
-      description: "Lista serviços agendados com IDs desde timeStart até timeEnd.",
+      description: "Lista serviços agendados com IDs desde timeStart até timeEnd (mascara descrições de eventos de outros clientes como 'informação-privada').",
       schema: scheduleEventSchema,
     }
   );

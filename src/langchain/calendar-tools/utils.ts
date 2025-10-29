@@ -43,11 +43,20 @@ const compactDateTime = (s?: string | null): string => {
     return s; // fallback when format is unexpected
 };
 
-export function formatEvent(event: calendar_v3.Schema$Event): string {
-  const summary = event.summary || "(no title)";
+// Formats an event for a specific viewer (customer). When the event does not
+// belong to the viewer (checked via extendedProperties.private.costumer_id),
+// the summary is masked to protect privacy.
+export function formatEventForViewer(
+  event: calendar_v3.Schema$Event,
+  viewerCostumerId: string,
+): string {
+  const owner = event.extendedProperties?.private?.["costumer_id"] as string | undefined;
+  const maskedSummary = owner && owner === viewerCostumerId
+    ? (event.summary || "(no title)")
+    : "informação-privada";
   const start = compactDateTime(event.start?.dateTime || event.start?.date);
   const end = compactDateTime(event.end?.dateTime || event.end?.date);
-  return `- ${summary} - ID - ${event.id} - (${start} → ${end})`;
+  return `- ${maskedSummary} - ID - ${event.id} - (${start} → ${end})`;
 }
 
 // DRY helper to resolve Google Calendar client + selected calendar + caller id
