@@ -183,6 +183,30 @@ export function registerAgentRoutes(
     }
   });
 
+  // Route 5: Get selected calendar for an agent config (for CLI display)
+  app.get("/api/agent/calendar/selected", async (req, res) => {
+    try {
+      const agent_config_id = String(req.query.agent_config_id ?? "").trim();
+      if (!agent_config_id) {
+        return res.status(400).json({ error: "agent_config_id is required" });
+      }
+      const cfg = agentConfigs.get(agent_config_id);
+      if (!cfg) {
+        return res.status(404).json({ error: "Agent configuration not found" });
+      }
+      const gcal = cfg.business?.integrations?.googleCalendar;
+      const out = {
+        calendar_id: gcal?.calendarId ?? null,
+        calendar_name: gcal?.calendarName ?? null,
+        connected: Boolean(gcal?.connected),
+      };
+      return res.status(200).json(out);
+    } catch (error: any) {
+      logger.error(`Failed to read selected calendar: ${error.message}`, { error: error.stack });
+      res.status(500).json({ error: "Failed to read selected calendar" });
+    }
+  });
+
   // Route 4: Token costs summary for a thread
   app.get("/api/agent/token-costs", async (req, res) => {
     try {

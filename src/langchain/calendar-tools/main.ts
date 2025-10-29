@@ -191,7 +191,7 @@ export const createGoogleCalendarTools = () => {
   );
 
 
-  const reagendaServico = tool(
+  const reagendar = tool(
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
@@ -252,5 +252,5 @@ export const createGoogleCalendarTools = () => {
     }
   );
 
-  return [proximosHorariosDisponiveis, criaAgendamento, buscaAgendamentosID, reagendaServico, cancelaAgendamento];
+  return [proximosHorariosDisponiveis, criaAgendamento, buscaAgendamentosID, reagendar, cancelaAgendamento];
 }

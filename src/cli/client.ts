@@ -68,14 +68,17 @@ const STATE_FILE = path.resolve(
 interface PersistedState {
   threadId?: string | null;
   owner_id?: string | null;
+  customerId?: string | null;
 }
 
 const state: {
   threadId: string | null;
   owner_id: string;
+  customerId: string;
 } = {
   threadId: null,
   owner_id: defaults.owner_id,
+  customerId: "customer-1",
 };
 
 loadStateFromDisk();
@@ -103,6 +106,13 @@ function loadStateFromDisk(): void {
       }
     }
 
+    if (parsed.customerId && typeof parsed.customerId === "string") {
+      const trimmed = parsed.customerId.trim();
+      if (trimmed.length > 0) {
+        state.customerId = trimmed;
+      }
+    }
+
     // calendar selection is stored server-side; CLI keeps only thread/user
   } catch (error) {
     console.error(
@@ -116,6 +126,7 @@ function persistState(): void {
     const payload: PersistedState = {
       threadId: state.threadId,
       owner_id: state.owner_id,
+      customerId: state.customerId,
     };
     writeFileSync(STATE_FILE, `${JSON.stringify(payload, null, 2)}\n`, "utf-8");
   } catch (error) {
@@ -307,16 +318,30 @@ const chatWithAgent = async () => {
   const agentConfigId = ensureThreadId();
   console.log("\nChat mode. Type `exit` to leave.\n");
 
-  // Prompt for customer_id to scope the conversation
+  // Fetch and show selected calendar for this agent config
+  try {
+    const params = new URLSearchParams({ agent_config_id: agentConfigId });
+    const selected = await getJson<{ calendar_id: string | null; calendar_name: string | null; connected: boolean }>(
+      `/api/agent/calendar/selected?${params.toString()}`
+    );
+    const label = selected.calendar_name || selected.calendar_id || "(none)";
+    console.log(`Selected calendar: ${label}`);
+  } catch (e) {
+    console.log("Selected calendar: (unknown)");
+  }
+
+  // Prompt for initial customer_id at the start of chat
   const who = await ask<{ customer_id: string }>({
     type: "text",
     name: "customer_id",
     message: "Customer ID",
-    initial: "customer-1",
+    initial: state.customerId,
   });
   if (!who) return;
-  const customerId = (who.customer_id || "").trim();
+  let customerId = (who.customer_id || "").trim();
   if (!customerId) return;
+  state.customerId = customerId;
+  persistState();
 
   let lastThreadId: string | null = null;
 
@@ -342,6 +367,8 @@ const chatWithAgent = async () => {
       console.log("\nLeaving chat.\n");
       break;
     }
+
+    // No slash-commands; customer_id is editable every turn
 
     try {
       const response = await postJson<ChatResponse>("/api/agent/chat", {

@@ -106,7 +106,7 @@ export async function assertEventOwnership(
     const ev = await calendar.events.get({ calendarId, eventId });
     const ownerProp = ev.data.extendedProperties?.private?.["costumer_id"] as string | undefined;
     if (!ownerProp || ownerProp !== costumerId) {
-      return "Operação negada: Este agendamento não pertence a este cliente.";
+      return "Operação negada: Este agendamento não pode ser cancelado por este telefone/cliente.";
     }
     return true;
   } catch (e) {
