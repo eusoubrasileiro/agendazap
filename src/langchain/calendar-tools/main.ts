@@ -14,7 +14,7 @@ export const createGoogleCalendarTools = () => {
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak } = ctx;
       const now = DateTime.now().setZone(ZONE);
-      let { dayStart, dayEnd, durationMinutes } = nextAvailableSlot.parse(input);
+      let { dayStart, dayEnd, durationMinutes } = input;
 
       // start businessHours boundary 
       let startDT = dayStart.set({ hour: startOfBusinessHours});
@@ -155,10 +155,9 @@ export const createGoogleCalendarTools = () => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId } = ctx;
-      const parsed = scheduleEventSchema.parse(input);
       // Compute time range in the business timezone
-      const startDT = parsed.timeStart;
-      const endDT = parsed.timeEnd;
+      const startDT = input.timeStart;
+      const endDT = input.timeEnd;
       const response = await calendar.events.list(
         {
           calendarId,
@@ -189,27 +188,22 @@ export const createGoogleCalendarTools = () => {
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak } = ctx;
 
-      const parsed = createEventSchema.parse(input);
-      const summary = parsed.summary + ` - ${parsed.clientName}`;
+      const summary = input.summary + ` - ${input.clientName}`;
       // Compute time range in the business timezone
-      const startDT = parsed.startTime;
-      const endDT = startDT.plus({ minutes: parsed.durationMinutes });
+      const startDT = input.startTime;
+      const endDT = startDT.plus({ minutes: input.durationMinutes });
 
       const now = DateTime.now().setZone(ZONE);
       const slotSize = Math.max(5, Number(booking?.slotSizeMinutes ?? 15));
       const minNotice = Math.max(0, Number(booking?.minNoticeMinutes ?? 60));
       const bufferMin = Math.max(0, Number(booking?.bufferMinutes ?? 5));
       // Enforce min notice
-      if (startDT.toMillis() < now.plus({ minutes: minNotice }).toMillis()) {
+      if (startDT.toSeconds() < now.plus({ minutes: minNotice }).toSeconds()) {
         return `Horário muito próximo. Requer antecedência mínima de ${minNotice} minutos.`;
       }
       // Enforce start alignment to slot grid
       if ((startDT.minute % slotSize) !== 0 || startDT.second !== 0) {
         return `Horário de início deve alinhar ao grid de ${slotSize} minutos (ex.: 09:00, 09:15, 09:30).`;
-      }
-      // Enforce duration to be multiple of slot size
-      if ((parsed.durationMinutes % slotSize) !== 0) {
-        return `Duração deve ser múltipla de ${slotSize} minutos.`;
       }
 
       // Check if within business hours (in local business timezone)
@@ -222,8 +216,8 @@ export const createGoogleCalendarTools = () => {
 
       // Lunch break exclusion
       if (lunchBreak) {
-        const lbStart = startDT.set({ hour: lunchBreak.startHour, minute: lunchBreak.startMinute, second: 0, millisecond: 0 });
-        const lbEnd = startDT.set({ hour: lunchBreak.endHour, minute: lunchBreak.endMinute, second: 0, millisecond: 0 });
+        const lbStart = startDT.set({ hour: lunchBreak.startHour, minute: lunchBreak.startMinute});
+        const lbEnd = startDT.set({ hour: lunchBreak.endHour, minute: lunchBreak.endMinute });
         const overlapsLunch = startDT < lbEnd && endDT > lbStart;
         if (overlapsLunch) {
           return `Horário solicitado coincide com intervalo de almoço (${lbStart.toFormat('HH:mm')}–${lbEnd.toFormat('HH:mm')}).`;
@@ -232,7 +226,7 @@ export const createGoogleCalendarTools = () => {
 
       // Max advance enforcement
       const maxAdvanceDays = Number(booking?.maxAdvanceDays ?? 90);
-      if (startDT.toMillis() > now.plus({ days: maxAdvanceDays }).toMillis()) {
+      if (startDT.toSeconds() > now.plus({ days: maxAdvanceDays }).toSeconds()) {
         return `Horário muito distante. Máximo ${maxAdvanceDays} dias de antecedência.`;
       }
 
@@ -279,31 +273,23 @@ export const createGoogleCalendarTools = () => {
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak } = ctx;
-
-      const parsed = rescheduleEventSchema.parse(input);
+      const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak } = ctx;;
       // Compute time range in the business timezone
-      const startDT = parsed.startTime;
-      const endDT = parsed.endTime;
+      const startDT = input.startTime;
+      const endDT = input.endTime;
       const now = DateTime.now().setZone(ZONE);
       const slotSize = Math.max(5, Number(booking?.slotSizeMinutes ?? 15));
       const minNotice = Math.max(0, Number(booking?.minNoticeMinutes ?? 60));
       const bufferMin = Math.max(0, Number(booking?.bufferMinutes ?? 5));
 
       // Enforce min notice
-      if (startDT.toMillis() < now.plus({ minutes: minNotice }).toMillis()) {
+      if (startDT.toSeconds() < now.plus({ minutes: minNotice }).toSeconds()) {
         return `Horário muito próximo. Requer antecedência mínima de ${minNotice} minutos.`;
       }
       // Enforce start alignment to slot grid
-      if ((startDT.minute % slotSize) !== 0 || startDT.second !== 0) {
+      if ((startDT.minute % slotSize) !== 0) {
         return `Horário de início deve alinhar ao grid de ${slotSize} minutos (ex.: 09:00, 09:15, 09:30).`;
       }
-      // Enforce duration to be multiple of slot size
-      const durationMinutes = Math.round((endDT.toMillis() - startDT.toMillis()) / 60000);
-      if ((durationMinutes % slotSize) !== 0) {
-        return `A duração reagendada deve ser múltipla de ${slotSize} minutos.`;
-      }
-
       // Check if within business hours
       if (startDT.hour < startOfBusinessHours || startDT.hour >= endOfBusinessHours) {
         return `Horário de início (${startDT.toFormat('HH:mm')}) fora do horário comercial (${startOfBusinessHours}:00 - ${endOfBusinessHours}:00).`;
@@ -312,7 +298,7 @@ export const createGoogleCalendarTools = () => {
         return `Horário de término (${endDT.toFormat('HH:mm')}) fora do horário comercial (${startOfBusinessHours}:00 - ${endOfBusinessHours}:00).`;
       }
       // Permission check: verify event ownership matches current costumer
-      const ok = await assertEventOwnership(calendar, calendarId, parsed.ID, costumerId);
+      const ok = await assertEventOwnership(calendar, calendarId, input.ID, costumerId);
       if (ok !== true) return ok;
       // Conflict check with buffer window
       {
@@ -332,8 +318,8 @@ export const createGoogleCalendarTools = () => {
 
       // Lunch break exclusion
       if (lunchBreak) {
-        const lbStart = startDT.set({ hour: lunchBreak.startHour, minute: lunchBreak.startMinute, second: 0, millisecond: 0 });
-        const lbEnd = startDT.set({ hour: lunchBreak.endHour, minute: lunchBreak.endMinute, second: 0, millisecond: 0 });
+        const lbStart = startDT.set({ hour: lunchBreak.startHour, minute: lunchBreak.startMinute});
+        const lbEnd = startDT.set({ hour: lunchBreak.endHour, minute: lunchBreak.endMinute});
         const overlapsLunch = startDT < lbEnd && endDT > lbStart;
         if (overlapsLunch) {
           return `Horário solicitado coincide com intervalo de almoço (${lbStart.toFormat('HH:mm')}–${lbEnd.toFormat('HH:mm')}).`;
@@ -342,20 +328,20 @@ export const createGoogleCalendarTools = () => {
 
       // Max advance enforcement
       const maxAdvanceDays = Number(booking?.maxAdvanceDays ?? 90);
-      if (startDT.toMillis() > now.plus({ days: maxAdvanceDays }).toMillis()) {
+      if (startDT.toSeconds() > now.plus({ days: maxAdvanceDays }).toSeconds()) {
         return `Horário muito distante. Máximo ${maxAdvanceDays} dias de antecedência.`;
       }
 
       // Use patch to avoid overwriting metadata
       await calendar.events.patch({
         calendarId,
-        eventId: parsed.ID,
+        eventId: input.ID,
         requestBody: {
           start: { dateTime: startDT.toUTC().toISO() },
           end: { dateTime: endDT.toUTC().toISO() },
         },
       });
-      return `Agendamento ${parsed.ID} reagendado.`;
+      return `Agendamento ${input.ID} reagendado.`;
     },
     {
       name: "reagendar",
@@ -372,19 +358,18 @@ export const createGoogleCalendarTools = () => {
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId, costumerId } = ctx;
 
-      const parsed = cancelEventSchema.parse(input);
       // Permission check: verify event ownership matches current costumer
       {
-        const ok = await assertEventOwnership(calendar, calendarId, parsed.ID, costumerId);
+        const ok = await assertEventOwnership(calendar, calendarId, input.ID, costumerId);
         if (ok !== true) return ok;
       }
       await calendar.events.delete(
         { 
           calendarId, 
-          eventId: parsed.ID 
+          eventId: input.ID 
         }
         );
-      return `Agendamento ${parsed.ID} cancelado.`;
+      return `Agendamento ${input.ID} cancelado.`;
     },
     {
       name: "cancela_agendamento",
