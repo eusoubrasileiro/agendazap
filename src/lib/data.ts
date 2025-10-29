@@ -70,6 +70,8 @@ export const defaultBusinessHours = (): BusinessHours => ({
   start: "09:00",
   end: "18:00",
   days: ["segunda", "terça", "quarta", "quinta", "sexta"],
+  // no launchBreak by default
+  // launchBreak: { start: "12:00", end: "13:00" },
 });
 
 

@@ -191,7 +191,7 @@ export const createGoogleCalendarTools = () => {
   );
 
 
-  const reagendar = tool(
+  const reAgendar = tool(
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
@@ -216,7 +216,7 @@ export const createGoogleCalendarTools = () => {
       return `Agendamento ${parsed.ID} reagendado.`;
     },
     {
-      name: "reagenda_servico",
+      name: "reagendar",
       description:
         "Reagenda um serviço existente pelo seu ID (obtenha via busca_agendamentos_id), novos startTime e endTime.",
       schema: rescheduleEventSchema,
@@ -252,5 +252,5 @@ export const createGoogleCalendarTools = () => {
     }
   );
 
-  return [proximosHorariosDisponiveis, criaAgendamento, buscaAgendamentosID, reagendar, cancelaAgendamento];
+  return [proximosHorariosDisponiveis, criaAgendamento, buscaAgendamentosID, reAgendar, cancelaAgendamento];
 }
