@@ -26,7 +26,9 @@ export function renderSystemPrompt(business: Business): string {
   const candidate = path.join(PROMPTS_DIR, `${slug}.njk`);
   const templateName = existsSync(candidate) ? `${slug}.njk` : "default.njk";
   // only the date is relevant for scheduling, this must be updated daily
-  const now = DateTime.now().setLocale("pt-BR").toLocaleString(DateTime.DATE_FULL);
+  const now = DateTime.now()
+    .setLocale("pt-BR")
+    .toLocaleString({ ...DateTime.DATE_FULL, weekday: "long" });
   // Map Business to template variables expected by njk files
   const business_hours = (() => {
     const hours = business.businessHours;
