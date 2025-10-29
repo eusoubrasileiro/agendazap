@@ -30,7 +30,7 @@ export const BusinessSchema = z.object({
   id: z.string().trim().optional(),
   name: z.string().trim().min(1, "business.name is required"),
   businessType: BusinessTypeSchema,
-  businessHours: BusinessHoursSchema.default({ start: "09:00", end: "18:00", days: ["segunda", "terça", "quarta", "quinta", "sexta"] }),
+  businessHours: BusinessHoursSchema,
   services: z.array(ServiceSchema).min(1, "business.services must contain at least one service"),
   integrations: z.object({
     googleCalendar: z.object({

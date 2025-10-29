@@ -60,7 +60,7 @@ export function formatEvent(event: calendar_v3.Schema$Event): string {
 
 // DRY helper to resolve Google Calendar client + selected calendar + caller id
 export function resolveToolContext(config: any):
-    | { calendar: calendar_v3.Calendar; calendarId: string; costumerId: string }
+    | { calendar: calendar_v3.Calendar; calendarId: string; costumerId: string; startOfBusinessHours: number; endOfBusinessHours: number }
     | { error: string } {
     const agentConfigId = config.context?.agent_config_id as string | undefined;
     if (!agentConfigId) {
@@ -84,13 +84,24 @@ export function resolveToolContext(config: any):
     }
     try {
         const calendar = getGoogleCalendarClient(owner_id);
-        return { calendar, calendarId, costumerId };
+        // derive business hours from config (HH:MM -> hour numbers)
+        const startStr = cfg.business?.businessHours?.start ?? "09:00";
+        const endStr = cfg.business?.businessHours?.end ?? "18:00";
+        const parseHour = (s: string): number => {
+          const m = /^(\d{2}):(\d{2})$/.exec(s.trim());
+          if (!m) return 9;
+          const h = Number(m[1]);
+          return Number.isFinite(h) ? h : 9;
+        };
+        const startOfBusinessHours = parseHour(startStr);
+        const endOfBusinessHours = parseHour(endStr);
+        return { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours };
     } catch (error) {
-        logger.error(`Falha ao obter cliente do Google Calendar: ${(error as Error).message}`, {
+        logger.error(`Falha ao obter calendar, business hours: ${(error as Error).message}`, {
         error,
         agentConfigId,
         });
-        return { error: "Não foi possível acessar o Google Calendar. Revise a conexão OAuth." };
+        throw new Error(`Falha ao obter calendar ou business hours. ${(error as Error).message}`);
     }
 }
 

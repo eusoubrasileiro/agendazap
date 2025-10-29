@@ -14,9 +14,7 @@ export const createGoogleCalendarTools = () => {
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId } = ctx;
-      const endOfBusinessHours = 18; // TODO get from config
-      const startOfBusinessHours = 9; // TODO get from config
+      const { calendar, calendarId, startOfBusinessHours, endOfBusinessHours } = ctx;
       const now = DateTime.now().setZone(ZONE);
       let { dayStart, dayEnd, durationMinutes } = nextAvailableSlot.parse(input);
 
@@ -45,7 +43,7 @@ export const createGoogleCalendarTools = () => {
         requestBody: {
           timeMin: startDT.toUTC().toISO(),
           timeMax: endDT.toUTC().toISO(),
-          timeZone: "America/Sao_Paulo", // TODO get from config?
+          timeZone: ZONE,
           items: [{ id: calendarId }], // in future can search multiple calendars at once
         },
       }); // Docs: devsite "freebusy.query"
@@ -149,13 +147,10 @@ export const createGoogleCalendarTools = () => {
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId, costumerId } = ctx;
+      const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours } = ctx;
 
       const parsed = createEventSchema.parse(input);
       const summary = parsed.summary + ` - ${parsed.clientName}`;
-      const endOfBusinessHours = 18; // TODO get from config
-      const startOfBusinessHours = 9; // TODO get from config
-
       // Compute time range in the business timezone
       const startDT = DateTime.fromISO(parsed.startTime).setZone(ZONE);
       const endDT = startDT.plus({ minutes: parsed.durationMinutes });
