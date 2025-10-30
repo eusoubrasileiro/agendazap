@@ -184,3 +184,15 @@ Quando as sugestões estão em um dia diferente do solicitado (por exemplo, pedi
 - Pedidos para “hoje” após o horário de fechamento rolam para o próximo dia útil.
 - Em consultas multi-dia, o intervalo é iterado dia-a-dia respeitando os dias permitidos até atingir o limite de sugestões.
 
+### Configuration knobs
+
+- `BUSINESS_TIMEZONE` (default: `America/Sao_Paulo`) controla o fuso utilizado pelo motor.
+- `SUGGESTION_LIMIT` (default: `3`) define quantas sugestões são retornadas no máximo e também ajusta o texto do cabeçalho.
+
+### Service-driven durations
+
+Ferramentas recebem o nome do serviço (campo `service`) para determinar a duração do agendamento:
+
+- A duração é derivada automaticamente da lista configurada em `business.services`.
+- Em caso de nome desconhecido, a resposta inclui sugestões de serviços semelhantes.
+- Isso reduz erros do agente, já que a escolha se limita a um conjunto conhecido de serviços.

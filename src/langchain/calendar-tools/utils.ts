@@ -3,6 +3,7 @@ import type { AgentConfig } from "../../lib/types";
 import { type calendar_v3 } from "googleapis";
 import { getGoogleCalendarClient } from "@routes/google-oauth";
 import { logger } from "logger";
+import type { Service } from "../../lib/types";
 import { normalizeAllowedWeekdays } from "./weekdays";
 
 // Single source of truth for local business timezone (configurable for deployments)
@@ -68,7 +69,7 @@ export function formatEventForViewer(
 
 // DRY helper to resolve Google Calendar client + selected calendar + caller id
 export function resolveToolContext(config: any):
-    | { calendar: calendar_v3.Calendar; calendarId: string; costumerId: string; startOfBusinessHours: number; endOfBusinessHours: number; booking: { slotSizeMinutes: number; minNoticeMinutes: number; maxAdvanceDays: number; bufferMinutes: number }; lunchBreak?: { startHour: number; startMinute: number; endHour: number; endMinute: number }; allowedWeekdays: Set<number> }
+    | { calendar: calendar_v3.Calendar; calendarId: string; costumerId: string; startOfBusinessHours: number; endOfBusinessHours: number; booking: { slotSizeMinutes: number; minNoticeMinutes: number; maxAdvanceDays: number; bufferMinutes: number }; lunchBreak?: { startHour: number; startMinute: number; endHour: number; endMinute: number }; allowedWeekdays: Set<number>; services: Service[] }
     | { error: string } {
     const agentConfigId = config.context?.agent_config_id as string | undefined;
     if (!agentConfigId) {
@@ -126,7 +127,8 @@ export function resolveToolContext(config: any):
           bufferMinutes: Number(cfg.business?.booking?.bufferMinutes ?? 0),
         };
         const allowedWeekdays = normalizeAllowedWeekdays(cfg.business?.businessHours?.days as unknown as string[]);
-        return { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays };
+        const services = (cfg.business?.services ?? []) as Service[];
+        return { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays, services };
     } catch (error) {
         logger.error(`Falha ao obter calendar, business hours: ${(error as Error).message}`, {
         error,

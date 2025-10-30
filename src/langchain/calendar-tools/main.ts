@@ -3,6 +3,7 @@ import { DateTime } from "luxon";
 import { scheduleEventSchema, nextAvailableSlot, createEventSchema, rescheduleEventSchema, cancelEventSchema } from "./schemas";
 import { resolveToolContext, formatEventForViewer, ZONE, assertEventOwnership, SUGGESTION_LIMIT } from "./utils";
 import { computeNextAvailableSlots } from "./availability";
+import { resolveServiceByName } from "./services";
 export { registerAgentConfigResolver } from "./utils";
 
 export const createGoogleCalendarTools = () => {
@@ -12,6 +13,14 @@ export const createGoogleCalendarTools = () => {
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
+
+      // Resolve service into a canonical duration (minutes)
+      const svc = resolveServiceByName(ctx.services, input.service);
+      if ('error' in svc) {
+        const sugs = svc.suggestions?.length ? ` Sugestões: ${svc.suggestions.join(', ')}` : '';
+        return `${svc.error}${sugs}`;
+      }
+      const durationMinutes = svc.service.duration;
 
       const results = await computeNextAvailableSlots(
         {
@@ -26,7 +35,7 @@ export const createGoogleCalendarTools = () => {
         {
           dayStart: input.dayStart,
           dayEnd: input.dayEnd,
-          durationMinutes: input.durationMinutes,
+          durationMinutes,
         }
       );
 
@@ -150,10 +159,17 @@ export const createGoogleCalendarTools = () => {
       if ("error" in ctx) return ctx.error;
       const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays } = ctx;
 
-      const summary = input.summary + ` - ${input.clientName}`;
+      // Build summary automatically from service + clientName
       // Compute time range in the business timezone
       const startDT = input.startTime;
-      const endDT = startDT.plus({ minutes: input.durationMinutes });
+      // Resolve service duration by name
+      const svc = resolveServiceByName(ctx.services, input.service);
+      if ('error' in svc) {
+        const sugs = svc.suggestions?.length ? ` Sugestões: ${svc.suggestions.join(', ')}` : '';
+        return `${svc.error}${sugs}`;
+      }
+      const endDT = startDT.plus({ minutes: svc.service.duration });
+      const summary = `${svc.service.name} - ${input.clientName}`;
 
       const now = DateTime.now().setZone(ZONE);
       const slotSize = Math.max(5, Number(booking?.slotSizeMinutes ?? 15));
@@ -229,7 +245,7 @@ export const createGoogleCalendarTools = () => {
     {
       name: "cria_agendamento",
       description:
-        "Cria um novo agendamento com clientName, startTime, durationMinutes.",
+        "Cria um novo agendamento com clientName, service e startTime (a duração é calculada pelo serviço).",
       schema: createEventSchema,
     }
   );
@@ -242,7 +258,13 @@ export const createGoogleCalendarTools = () => {
       const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays } = ctx;;
       // Compute time range in the business timezone
       const startDT = input.startTime;
-      const endDT = input.endTime;
+      // Resolve service duration by name (new contract: reschedule with service + startTime)
+      const svc = resolveServiceByName(ctx.services, input.service);
+      if ('error' in svc) {
+        const sugs = svc.suggestions?.length ? ` Sugestões: ${svc.suggestions.join(', ')}` : '';
+        return `${svc.error}${sugs}`;
+      }
+      const endDT = startDT.plus({ minutes: svc.service.duration });
       const now = DateTime.now().setZone(ZONE);
       const slotSize = Math.max(5, Number(booking?.slotSizeMinutes ?? 15));
       const minNotice = Math.max(0, Number(booking?.minNoticeMinutes ?? 60));
@@ -316,7 +338,7 @@ export const createGoogleCalendarTools = () => {
     {
       name: "reagendar",
       description:
-        "Reagenda um serviço existente pelo seu ID (obtenha via busca_agendamentos_id), novos startTime e endTime.",
+        "Reagenda um serviço existente pelo seu ID (obtenha via busca_agendamentos_id) usando service + novo startTime (a duração é calculada pelo serviço).",
       schema: rescheduleEventSchema,
     }
   );

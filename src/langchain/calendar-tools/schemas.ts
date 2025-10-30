@@ -49,7 +49,10 @@ export const nextAvailableSlot = z.object({
   dayEnd: isoDateString(
     "Término (Data, e.g., 2025-08-16)"
   ).optional(),
-  durationMinutes: z.number().int().positive().describe("Duração do serviço em minutos (ex: 40)"),
+  service: z
+    .string()
+    .min(1, "Nome do serviço é obrigatório")
+    .describe("Nome do serviço exatamente como listado"),
 });
 
   // --- Tool: Criar Agendamento ----
@@ -64,10 +67,9 @@ export const createEventSchema = z.object({
         DateTime.now().setZone(ZONE).toLocaleString(DateTime.DATETIME_SHORT),
       }
     ),
-    durationMinutes: z.number().int().positive().describe("Duração em minutos, ex: 60"),
+    service: z.string().min(1, "Nome do serviço é obrigatório").describe("Nome do serviço exatamente como listado (ex.: Corte Feminino) — a duração será calculada automaticamente"),
     clientName: z.string().min(3, "Nome do cliente é obrigatório").describe("Nome do Cliente"),
-    summary: z.string().min(5, "Descrição do serviço é obrigatória").describe("Nome do Serviço"),
-    //description: z.string().optional().describe("Descrição opcional")
+    // summary removido do input; será montado como: "<service> - <clientName>"
 });  
 
 // --- Tool: buscaAgendamentosID ----
@@ -101,32 +103,23 @@ export const scheduleEventSchema = z
 
 
 // --- Tool: Reagendar Agendamento ----
-export const rescheduleEventSchema = z
-  .object({
-    ID: z.string().min(26, "ID é obrigatório"),
-    startTime: isoDateTimeString(
-      "Novo início (ISO 8601, e.g., 2024-01-15T09:30:00)"
-    ).refine(
-      (val) => val.toSeconds() > DateTime.now().setZone(ZONE).toSeconds(),
-      {
-        message:
-          "Horário de início deve ser no futuro; agora é " +
-          DateTime.now().setZone(ZONE).toLocaleString(DateTime.DATETIME_SHORT),
-      }
-    ),
-    endTime: isoDateTimeString(
-      "Novo término (ISO 8601, e.g., 2024-01-15T10:30:00)"
-    ),
-  })
-  .superRefine((obj, ctx) => {
-    if (obj.endTime <= obj.startTime) { // check what is wrong
-      ctx.addIssue({
-        path: ["endTime"],
-        code: z.ZodIssueCode.custom,
-        message: "Término deve ser depois do início",
-      });
+export const rescheduleEventSchema = z.object({
+  ID: z.string().min(26, "ID é obrigatório"),
+  startTime: isoDateTimeString(
+    "Novo início (ISO 8601, e.g., 2024-01-15T09:30:00)"
+  ).refine(
+    (val) => val.toSeconds() > DateTime.now().setZone(ZONE).toSeconds(),
+    {
+      message:
+        "Horário de início deve ser no futuro; agora é " +
+        DateTime.now().setZone(ZONE).toLocaleString(DateTime.DATETIME_SHORT),
     }
-  });
+  ),
+  service: z
+    .string()
+    .min(1, "Nome do serviço é obrigatório")
+    .describe("Nome do serviço exatamente como listado"),
+});
 
 // --- Tool: Cancelar Agendamento ----
 export const cancelEventSchema = z.object({
