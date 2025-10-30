@@ -143,7 +143,7 @@ export const createGoogleCalendarTools = () => {
       if (events.length === 0)
         return "Nenhum evento encontrado.";
 
-      const summary = events.map(ev => formatEventForViewer(ev, ctx.costumerId)).join("\n");
+      const summary = events.map(ev => formatEventForViewer(ev, ctx.customerId)).join("\n");
       return `Encontrado ${events.length} evento(s):\n${summary}`;
     },
     {
@@ -157,7 +157,7 @@ export const createGoogleCalendarTools = () => {
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays } = ctx;
+      const { calendar, calendarId, customerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays } = ctx;
 
       // Build summary automatically from service + clientName
       // Compute time range in the business timezone
@@ -236,7 +236,7 @@ export const createGoogleCalendarTools = () => {
             // Provide UTC instants for absolute scheduling
             start: { dateTime: startDT.toUTC().toISO() },
             end: { dateTime: endDT.toUTC().toISO() },
-            extendedProperties: { private: { costumer_id: costumerId } },
+            extendedProperties: { private: { customer_id: customerId } },
           }          
         }
       );
@@ -255,7 +255,7 @@ export const createGoogleCalendarTools = () => {
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays } = ctx;;
+      const { calendar, calendarId, customerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays } = ctx;;
       // Compute time range in the business timezone
       const startDT = input.startTime;
       // Resolve service duration by name (new contract: reschedule with service + startTime)
@@ -290,7 +290,7 @@ export const createGoogleCalendarTools = () => {
         return `Horário de término (${endDT.toFormat('HH:mm')}) fora do horário comercial (${startOfBusinessHours}:00 - ${endOfBusinessHours}:00).`;
       }
       // Permission check: verify event ownership matches current costumer
-      const ok = await assertEventOwnership(calendar, calendarId, input.ID, costumerId);
+      const ok = await assertEventOwnership(calendar, calendarId, input.ID, customerId);
       if (ok !== true) return ok;
       // Conflict check with buffer window
       {
@@ -348,11 +348,11 @@ export const createGoogleCalendarTools = () => {
     async (input, config) => {
       const ctx = resolveToolContext(config);
       if ("error" in ctx) return ctx.error;
-      const { calendar, calendarId, costumerId } = ctx;
+      const { calendar, calendarId, customerId } = ctx;
 
       // Permission check: verify event ownership matches current costumer
       {
-        const ok = await assertEventOwnership(calendar, calendarId, input.ID, costumerId);
+        const ok = await assertEventOwnership(calendar, calendarId, input.ID, customerId);
         if (ok !== true) return ok;
       }
       await calendar.events.delete(

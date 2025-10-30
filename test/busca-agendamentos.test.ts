@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatEventForViewer } from '../src/langchain/calendar-tools/utils';
 
-const mkEvent = (id: string, summary: string, costumerId?: string) => ({
+const mkEvent = (id: string, summary: string, customerId?: string) => ({
   id,
   summary,
   start: { dateTime: '2025-01-01T09:00:00Z' },
   end: { dateTime: '2025-01-01T10:00:00Z' },
-  extendedProperties: costumerId ? { private: { costumer_id: costumerId } } : undefined,
+  extendedProperties: customerId ? { private: { customer_id: customerId } } : undefined,
 } as any);
 
 test('formatEventForViewer: shows summary for own events', () => {
@@ -32,4 +32,3 @@ test('formatEventForViewer: masks when no owner metadata present', () => {
   assert(!s.includes('Manicure - Carla'));
   assert(s.includes('ID - 3'));
 });
-

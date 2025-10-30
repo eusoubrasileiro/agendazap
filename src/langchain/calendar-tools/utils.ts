@@ -56,10 +56,10 @@ const compactDateTime = (s?: string | null): string => {
 // the summary is masked to protect privacy.
 export function formatEventForViewer(
   event: calendar_v3.Schema$Event,
-  viewerCostumerId: string,
+  viewerCustomerId: string,
 ): string {
-  const owner = event.extendedProperties?.private?.["costumer_id"] as string | undefined;
-  const maskedSummary = owner && owner === viewerCostumerId
+  const owner = event.extendedProperties?.private?.["customer_id"] as string | undefined;
+  const maskedSummary = owner && owner === viewerCustomerId
     ? (event.summary || "(no title)")
     : "informação-privada";
   const start = compactDateTime(event.start?.dateTime || event.start?.date);
@@ -69,7 +69,7 @@ export function formatEventForViewer(
 
 // DRY helper to resolve Google Calendar client + selected calendar + caller id
 export function resolveToolContext(config: any):
-    | { calendar: calendar_v3.Calendar; calendarId: string; costumerId: string; startOfBusinessHours: number; endOfBusinessHours: number; booking: { slotSizeMinutes: number; minNoticeMinutes: number; maxAdvanceDays: number; bufferMinutes: number }; lunchBreak?: { startHour: number; startMinute: number; endHour: number; endMinute: number }; allowedWeekdays: Set<number>; services: Service[] }
+    | { calendar: calendar_v3.Calendar; calendarId: string; customerId: string; startOfBusinessHours: number; endOfBusinessHours: number; booking: { slotSizeMinutes: number; minNoticeMinutes: number; maxAdvanceDays: number; bufferMinutes: number }; lunchBreak?: { startHour: number; startMinute: number; endHour: number; endMinute: number }; allowedWeekdays: Set<number>; services: Service[] }
     | { error: string } {
     const agentConfigId = config.context?.agent_config_id as string | undefined;
     if (!agentConfigId) {
@@ -78,9 +78,9 @@ export function resolveToolContext(config: any):
     if (!resolveAgentConfig) {
         return { error: "Resolver de AgentConfig não configurado no servidor." };
     }
-    const costumerId = config.context?.costumer_id as string | undefined;
-    if (!costumerId || !costumerId.trim()) {
-        return { error: "Nenhum costumer_id no contexto. Informe o cliente chamador." };
+    const customerId = config.context?.customer_id as string | undefined;
+    if (!customerId || !customerId.trim()) {
+        return { error: "Nenhum customer_id no contexto. Informe o cliente chamador." };
     }
     const cfg = resolveAgentConfig(agentConfigId);
     if (!cfg) {
@@ -128,7 +128,7 @@ export function resolveToolContext(config: any):
         };
         const allowedWeekdays = normalizeAllowedWeekdays(cfg.business?.businessHours?.days as unknown as string[]);
         const services = (cfg.business?.services ?? []) as Service[];
-        return { calendar, calendarId, costumerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays, services };
+        return { calendar, calendarId, customerId, startOfBusinessHours, endOfBusinessHours, booking, lunchBreak, allowedWeekdays, services };
     } catch (error) {
         logger.error(`Falha ao obter calendar, business hours: ${(error as Error).message}`, {
         error,
@@ -138,18 +138,18 @@ export function resolveToolContext(config: any):
     }
 }
 
-// Verify the event belongs to the caller (via private extendedProperties.costumer_id)
+// Verify the event belongs to the caller (via private extendedProperties.customer_id)
 // Returns true when ownership matches, otherwise a localized error string.
 export async function assertEventOwnership(
   calendar: calendar_v3.Calendar,
   calendarId: string,
   eventId: string,
-  costumerId: string,
+  customerId: string,
 ): Promise<true | string> {
   try {
     const ev = await calendar.events.get({ calendarId, eventId });
-    const ownerProp = ev.data.extendedProperties?.private?.["costumer_id"] as string | undefined;
-    if (!ownerProp || ownerProp !== costumerId) {
+    const ownerProp = ev.data.extendedProperties?.private?.["customer_id"] as string | undefined;
+    if (!ownerProp || ownerProp !== customerId) {
       return "Operação negada: Este agendamento não pode ser cancelado por este telefone/cliente.";
     }
     return true;

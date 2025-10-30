@@ -107,7 +107,7 @@ export function registerAgentRoutes(
       const agentState = await agent.invoke(
         { messages: [new HumanMessage(message)] },
         {
-          context: { systemPrompt: freshSystemPrompt, agent_config_id, costumer_id: String(customer_id) },
+          context: { systemPrompt: freshSystemPrompt, agent_config_id, customer_id: String(customer_id) },
           configurable: { thread_id: thread_id },
         },
       );
