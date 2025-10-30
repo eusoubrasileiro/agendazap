@@ -1,7 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import { DateTime } from "luxon";
 import { scheduleEventSchema, nextAvailableSlot, createEventSchema, rescheduleEventSchema, cancelEventSchema } from "./schemas";
-import { resolveToolContext, formatEventForViewer, ZONE, assertEventOwnership, SUGGESTION_LIMIT } from "./utils";
+import { resolveToolContext, formatEventForViewer, ZONE, assertEventOwnership, LIMIT_TOOL_RESULTS } from "./utils";
 import { computeNextAvailableSlots } from "./availability";
 import { resolveServiceByName } from "./services";
 export { registerAgentConfigResolver } from "./utils";
@@ -40,7 +40,7 @@ export const createGoogleCalendarTools = () => {
       );
 
       // Build contextual header with short, clear messages to guide the agent
-      // Context flags below let us explain WHY suggestions look a certain way.
+      // Context flags below let us explain WHY the results look a certain way.
       // We keep it simple and consistent in pt-BR.
       const now = DateTime.now().setZone(ZONE);
       const startH = ctx.startOfBusinessHours;
@@ -102,7 +102,7 @@ export const createGoogleCalendarTools = () => {
         header.push(`Sugestões para ${firstDay}:`); // make explicit that we are suggesting another day
       }
 
-      const limit = SUGGESTION_LIMIT; // configurable cap via env: SUGGESTION_LIMIT
+      const limit = LIMIT_TOOL_RESULTS; // configurable cap via env
       const formattedSlots = slots.map((slot) =>
         showDate
           ? slot.setLocale('pt-BR').toFormat('dd/LL HH:mm')
@@ -141,7 +141,7 @@ export const createGoogleCalendarTools = () => {
     {
       name: "proximos_horarios_disponiveis",
       description:
-      `Retorna até ${SUGGESTION_LIMIT} próximos horários disponíveis desde startDay até endDay (buffer aplicado somente em volta de eventos, não nos limites do expediente/intervalo).`,
+      `Retorna até ${LIMIT_TOOL_RESULTS} próximos horários disponíveis desde startDay até endDay (buffer aplicado somente em volta de eventos, não nos limites do expediente/intervalo).`,
     schema: nextAvailableSlot,
     }
   );
@@ -155,12 +155,13 @@ export const createGoogleCalendarTools = () => {
       // Compute time range in the business timezone
       const startDT = input.timeStart;
       const endDT = input.timeEnd;
+      const limit = LIMIT_TOOL_RESULTS;
       const response = await calendar.events.list(
         {
           calendarId,
           singleEvents: true,
           orderBy: "startTime",
-          maxResults: 10,
+          maxResults: limit,
           timeMin: startDT.toUTC().toISO(),
           timeMax: endDT.toUTC().toISO(),
         }
@@ -169,8 +170,9 @@ export const createGoogleCalendarTools = () => {
       if (events.length === 0)
         return "Nenhum evento encontrado.";
 
-      const summary = events.map(ev => formatEventForViewer(ev, ctx.customerId)).join("\n");
-      return `Encontrado ${events.length} evento(s):\n${summary}`;
+      const limitedEvents = events.slice(0, limit);
+      const summary = limitedEvents.map(ev => formatEventForViewer(ev, ctx.customerId)).join("\n");
+      return `Encontrado ${limitedEvents.length} evento(s):\n${summary}`;
     },
     {
       name: "busca_agendamentos_id",

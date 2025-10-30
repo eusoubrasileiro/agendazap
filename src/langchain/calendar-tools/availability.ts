@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import { Interval, invertToFree, mergeBusy, toDate, subtractIntervals, lcm, alignForward } from "./free-slots";
-import { ZONE, SUGGESTION_LIMIT } from "./utils";
+import { ZONE, LIMIT_TOOL_RESULTS } from "./utils";
 import { isAllowedWeekday } from "./weekdays";
 import type { BookingConfig } from "../../lib/types";
 import type { calendar_v3 } from "googleapis";
@@ -40,7 +40,7 @@ export async function computeNextAvailableSlots(
   const needMs = durationMinutes * 60_000;
   const stepMin = lcm(booking.slotSizeMinutes, durationMinutes);
   const bufferMs = booking.bufferMinutes * 60_000;
-  const maxSuggestions = SUGGESTION_LIMIT;
+  const maxResults = LIMIT_TOOL_RESULTS;
   const results: Date[] = [];
 
   const maxAdvanceLimit = now.plus({ days: booking.maxAdvanceDays }).endOf("day");
@@ -109,7 +109,7 @@ export async function computeNextAvailableSlots(
         const end = new Date(cursor.getTime() + needMs);
         if (cursor >= gap.start && end <= gap.end) {
           results.push(new Date(cursor.getTime()));
-          if (results.length >= maxSuggestions) break outer;
+          if (results.length >= maxResults) break outer;
         }
         cursor = new Date(cursor.getTime() + stepMin * 60_000);
         if (cursor.getTime() + needMs > gap.end.getTime()) break; // no space left
@@ -138,10 +138,10 @@ export async function computeNextAvailableSlots(
     return results;
   }
 
-  // Multi-day query: iterate day by day, skipping disallowed days, until 3 options found or range exhausted
+  // Multi-day query: iterate day by day, skipping disallowed days, until the limit is reached or range exhausted
   let d = input.dayStart.startOf("day");
   const until = DateTime.min(input.dayEnd.endOf("day"), maxAdvanceLimit);
-  while (d <= until && results.length < maxSuggestions) {
+  while (d <= until && results.length < maxResults) {
     await computeForDay(d);
     d = d.plus({ days: 1 });
   }

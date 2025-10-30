@@ -3,7 +3,7 @@
 // Key behaviors under test:
 // - Event-only buffer: buffers expand existing events only (not day/lunch bounds)
 // - Grid alignment: starts align to lcm(slotSize, duration)
-// - Max suggestions: only the first 3 sorted slots are returned
+// - Result cap: only the first LIMIT_TOOL_RESULTS sorted slots are returned
 // - Business hours + lunch: slots must fit entirely within the window and not overlap lunch
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -237,7 +237,7 @@ test('availability: single-day after-hours today rolls to next allowed weekday',
     // Should roll to next allowed weekday and still return the earliest three morning slots
     assert.deepEqual(times, ['09:00', '10:00', '11:00']);
 
-  // Verify suggestions are not on the input day (results fall on another day)
+  // Verify returned slots are not on the input day (results fall on another day)
   const inputDayDT = DateTime.fromISO(inputDay, { zone: ZONE }).startOf('day');
   const onDifferentDay = results.some(d => !DateTime.fromJSDate(d).hasSame(inputDayDT, 'day'));
   assert.equal(onDifferentDay, true, 'results should be on a different day than input');

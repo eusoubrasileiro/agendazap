@@ -164,7 +164,7 @@ The `proximos_horarios_disponiveis` tool computes available start times given a 
 - Grid alignment: Start times align to the least common multiple of `slotSizeMinutes` and the service duration (e.g., 15 and 60 → 60-minute grid).
 - Min notice: The earliest returned slot respects `booking.minNoticeMinutes` from “now”.
 - Max advance: The search window is clipped to `booking.maxAdvanceDays`.
-- Suggestions cap: At most 3 suggestions are returned, ordered from earliest to latest.
+- Result cap: Returns at most `LIMIT_TOOL_RESULTS` time slots, ordered from earliest to latest.
 
 ### Clear, agent-friendly messages
 
@@ -182,12 +182,12 @@ Quando as sugestões estão em um dia diferente do solicitado (por exemplo, pedi
 
 - Pedidos para um dia sem expediente (ex.: sábado) rolam para o próximo dia útil permitido.
 - Pedidos para “hoje” após o horário de fechamento rolam para o próximo dia útil.
-- Em consultas multi-dia, o intervalo é iterado dia-a-dia respeitando os dias permitidos até atingir o limite de sugestões.
+- Em consultas multi-dia, o intervalo é iterado dia-a-dia respeitando os dias permitidos até atingir o limite configurado.
 
 ### Configuration knobs
 
 - `BUSINESS_TIMEZONE` (default: `America/Sao_Paulo`) controla o fuso utilizado pelo motor.
-- `SUGGESTION_LIMIT` (default: `3`) define quantas sugestões são retornadas no máximo e também ajusta o texto do cabeçalho.
+- `LIMIT_TOOL_RESULTS` (default: `35`) define o limite máximo de itens retornados por ferramentas (ex.: horários disponíveis e listagem de agendamentos), evitando consumo excessivo de tokens. Ao mesmo tempo, deve fornecer opções suficientes para o agente escolher qualquer horário do dia. Evitando assim que o agente imagine que não há horários disponíveis quando existem.
 
 ### Service-driven durations
 
