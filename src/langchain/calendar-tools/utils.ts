@@ -8,6 +8,12 @@ import { normalizeAllowedWeekdays } from "./weekdays";
 // Single source of truth for local business timezone (configurable for deployments)
 export const ZONE = process.env.BUSINESS_TIMEZONE ?? "America/Sao_Paulo";
 
+// Configurable suggestion limit for availability results
+export const SUGGESTION_LIMIT = (() => {
+  const n = Number(process.env.CALENDAR_SUGGESTION_LIMIT ?? 3);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 3;
+})();
+
 // Resolver registry to fetch AgentConfig by id without importing server modules
 let resolveAgentConfig: ((id: string) => AgentConfig | undefined) | null = null;
 export function registerAgentConfigResolver(fn: (id: string) => AgentConfig | undefined) {

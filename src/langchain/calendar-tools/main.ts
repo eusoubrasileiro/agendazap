@@ -1,7 +1,7 @@
 import { tool } from "@langchain/core/tools";
 import { DateTime } from "luxon";
 import { scheduleEventSchema, nextAvailableSlot, createEventSchema, rescheduleEventSchema, cancelEventSchema } from "./schemas";
-import { resolveToolContext, formatEventForViewer, ZONE, assertEventOwnership } from "./utils";
+import { resolveToolContext, formatEventForViewer, ZONE, assertEventOwnership, SUGGESTION_LIMIT } from "./utils";
 import { computeNextAvailableSlots } from "./availability";
 export { registerAgentConfigResolver } from "./utils";
 
@@ -30,14 +30,70 @@ export const createGoogleCalendarTools = () => {
         }
       );
 
-      if (results.length === 0) {
-        return "Sem horários disponíveis no período.";
+      // Build contextual header with short, clear messages to guide the agent
+      // Context flags below let us explain WHY suggestions look a certain way.
+      // We keep it simple and consistent in pt-BR.
+      const now = DateTime.now().setZone(ZONE);
+      const startH = ctx.startOfBusinessHours;
+      const endH = ctx.endOfBusinessHours;
+      const isSingle = !input.dayEnd; // single-day vs. multi-day request
+      const inputDay = input.dayStart.startOf('day');
+      const requestedAllowed = ctx.allowedWeekdays.has(inputDay.weekday); // requested day is a working day
+      const todaySame = now.hasSame(inputDay, 'day'); // request refers to today
+      const beforeOpen = isSingle && todaySame && now.hour < startH; // before opening today
+      const afterHours = isSingle && todaySame && now.hour >= endH;  // after business hours today
+      const limitDate = now.plus({ days: ctx.booking.maxAdvanceDays }).endOf('day');
+      const rangeTrimmed = Boolean(input.dayEnd) && input.dayEnd.endOf('day') > limitDate; // range exceeds maxAdvanceDays
+      // Results on a different day than requested (e.g., rolled to próximo dia útil)
+      const resultsOnDifferentDay = results.length > 0 && results.some(d => !DateTime.fromJSDate(d).hasSame(inputDay, 'day'));
+
+      const header: string[] = [];
+      const fmtHH = (n: number) => String(n).padStart(2, '0');
+      const fmtDays = (set: Set<number>) => {
+        const map: Record<number, string> = { 1: 'seg', 2: 'ter', 3: 'qua', 4: 'qui', 5: 'sex', 6: 'sáb', 7: 'dom' };
+        return Array.from(set).sort((a,b)=>a-b).map(d => map[d] ?? String(d)).join(', ');
+      };
+
+      if (isSingle && !requestedAllowed) {
+        header.push(`Esse dia (${inputDay.setLocale('pt-BR').toFormat('cccc')}) não faz parte dos dias de funcionamento (Dias: ${fmtDays(ctx.allowedWeekdays)}).`);
+      } else if (isSingle && todaySame && afterHours) {
+        header.push('Hoje o expediente já terminou.');
+      } else if (isSingle && todaySame && beforeOpen) {
+        header.push(`Ainda não abrimos (funcionamento ${fmtHH(startH)}:00–${fmtHH(endH)}:00).`);
       }
 
-      // Show date when multi-day search OR when suggestions spill into a different day than requested
-      const inputDay = input.dayStart.startOf('day');
-      const showDate = Boolean(input.dayEnd) || results.some(d => !DateTime.fromJSDate(d).hasSame(inputDay, 'day'));
-      const response = "Próximos horários disponíveis (até 3):\n" +
+      if (rangeTrimmed) {
+        header.push(`Período ajustado ao limite de antecedência (${ctx.booking.maxAdvanceDays} dias).`);
+      }
+
+      if (results.length === 0) {
+        if (input.dayEnd) {
+          let anyAllowed = false;
+          let d = inputDay;
+          while (d <= input.dayEnd) {
+            if (ctx.allowedWeekdays.has(d.weekday)) { anyAllowed = true; break; }
+            d = d.plus({ days: 1 });
+          }
+          if (!anyAllowed) {
+            header.push('Os dias solicitados estão fora dos dias de funcionamento. Tente outro período.');
+          } else {
+            header.push('Sem horários disponíveis no período.');
+          }
+        } else {
+          header.push('Sem horários disponíveis no período.');
+        }
+        return header.join('\n');
+      }
+
+      // Show date when multi-day OR when results are for a different day than requested
+      const showDate = Boolean(input.dayEnd) || resultsOnDifferentDay;
+      if (resultsOnDifferentDay) {
+        const firstDay = DateTime.fromJSDate(results[0]).setLocale('pt-BR').toFormat('dd/LL');
+        header.push(`Sugestões para ${firstDay}:`); // make explicit that we are suggesting another day
+      }
+
+      const limit = SUGGESTION_LIMIT; // configurable cap via env: SUGGESTION_LIMIT
+      const list = `Próximos horários disponíveis (até ${limit}):\n` +
         results
           .map((d) => showDate
             ? `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
@@ -45,12 +101,12 @@ export const createGoogleCalendarTools = () => {
           )
           .join("\n");
 
-      return response;
+      return [...header, list].filter(Boolean).join('\n');
     },
     {
       name: "proximos_horarios_disponiveis",
       description:
-      "Retorna até 3 próximos horários disponíveis desde startDay até endDay (buffer aplicado somente em volta de eventos, não nos limites do expediente/intervalo).",
+      `Retorna até ${SUGGESTION_LIMIT} próximos horários disponíveis desde startDay até endDay (buffer aplicado somente em volta de eventos, não nos limites do expediente/intervalo).`,
     schema: nextAvailableSlot,
     }
   );

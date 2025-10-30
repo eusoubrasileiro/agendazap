@@ -236,10 +236,10 @@ test('availability: single-day after-hours today rolls to next allowed weekday',
     // Should roll to next allowed weekday and still return the earliest three morning slots
     assert.deepEqual(times, ['09:00', '10:00', '11:00']);
 
-    // Verify suggestions are not on the input day (spill into next day)
-    const inputDayDT = DateTime.fromISO(inputDay, { zone: ZONE }).startOf('day');
-    const spill = results.some(d => !DateTime.fromJSDate(d).hasSame(inputDayDT, 'day'));
-    assert.equal(spill, true, 'results should be on a different day than input');
+  // Verify suggestions are not on the input day (results fall on another day)
+  const inputDayDT = DateTime.fromISO(inputDay, { zone: ZONE }).startOf('day');
+  const onDifferentDay = results.some(d => !DateTime.fromJSDate(d).hasSame(inputDayDT, 'day'));
+  assert.equal(onDifferentDay, true, 'results should be on a different day than input');
   } finally {
     Settings.now = prevNow;
   }
@@ -252,10 +252,10 @@ function nextSaturday(daysFromNow = 1): string {
   return dt.toFormat('yyyy-LL-dd');
 }
 
-test('availability: single-day on weekend returns empty when Mon–Fri allowed', async () => {
+test('availability: single-day on weekend rolls to next allowed weekday (Mon–Fri)', async () => {
   const day = nextSaturday();
   const { times } = await callAvailability(60, day);
-  assert.equal(times.length, 0);
+  assert.deepEqual(times, ['09:00', '10:00', '11:00']);
 });
 
 async function callAvailabilityRange(

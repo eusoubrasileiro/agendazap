@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import { Interval, invertToFree, mergeBusy, toDate, subtractIntervals, lcm, alignForward } from "./free-slots";
-import { ZONE } from "./utils";
+import { ZONE, SUGGESTION_LIMIT } from "./utils";
 import { isAllowedWeekday } from "./weekdays";
 import type { BookingConfig } from "../../lib/types";
 import type { calendar_v3 } from "googleapis";
@@ -40,7 +40,7 @@ export async function computeNextAvailableSlots(
   const needMs = durationMinutes * 60_000;
   const stepMin = lcm(booking.slotSizeMinutes, durationMinutes);
   const bufferMs = booking.bufferMinutes * 60_000;
-  const maxSuggestions = 3;
+  const maxSuggestions = SUGGESTION_LIMIT;
   const results: Date[] = [];
 
   const maxAdvanceLimit = now.plus({ days: booking.maxAdvanceDays }).endOf("day");
@@ -52,17 +52,13 @@ export async function computeNextAvailableSlots(
     // Skip disallowed days
     if (!isAllowedWeekday(dayDate, allowedWeekdays)) return;
 
-    // Business hours boundaries
-    let dayStart = dayDate.set({ hour: startOfBusinessHours });
-    const dayEnd = dayDate.set({ hour: endOfBusinessHours });
+    // Business hours boundaries (keep start anchored to opening for alignment)
+    const dayStart = dayDate.set({ hour: startOfBusinessHours, minute: 0, second: 0, millisecond: 0 });
+    const dayEnd = dayDate.set({ hour: endOfBusinessHours, minute: 0, second: 0, millisecond: 0 });
 
-    // If this day is today
-    if (now.hasSame(dayStart, "day")) {
-      if (now.hour >= endOfBusinessHours) {
-        return; // but after business hours, skip
-      } else { // restrict to search to now onwards
-        dayStart = DateTime.now().setZone(ZONE);
-      }
+    // If this day is today and we're already after business hours, skip this day
+    if (now.hasSame(dayStart, "day") && now.hour >= endOfBusinessHours) {
+      return;
     }
 
     // Bounds for freebusy query limited to business hours
@@ -121,16 +117,23 @@ export async function computeNextAvailableSlots(
     }
   };
 
-  // Single-day query: compute for that day; if today after-hours, roll to next allowed day
+  // Single-day query: compute for that day; if disallowed or after-hours, roll to next allowed day
   if (!input.dayEnd) {
     let dayDate = input.dayStart.startOf("day");
-    // If request is for today but we are at/after end of business hours, move forward
+    // If requested day is disallowed, roll forward to the next allowed day
+    if (!isAllowedWeekday(dayDate, allowedWeekdays)) {
+      do {
+        dayDate = dayDate.plus({ days: 1 });
+      } while (!isAllowedWeekday(dayDate, allowedWeekdays) && dayDate <= maxAdvanceLimit);
+      if (dayDate > maxAdvanceLimit) return [];
+    }
+    // If request is for today but we are at/after end of business hours, move forward to next allowed day
     if (now.hasSame(dayDate, "day") && now.hour >= endOfBusinessHours) {
       do {
         dayDate = dayDate.plus({ days: 1 });
       } while (!isAllowedWeekday(dayDate, allowedWeekdays) && dayDate <= maxAdvanceLimit);
       if (dayDate > maxAdvanceLimit) return [];
-    } 
+    }
     await computeForDay(dayDate);
     return results;
   }

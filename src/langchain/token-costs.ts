@@ -103,11 +103,12 @@ export function addUsageFromMessages(threadId: string, messages: BaseMessage[]) 
     if (seen.has(id)) continue; // already seen ignore
 
     // Count this message once
-    if (msg.usage_metadata) {
-      incInput += msg.usage_metadata.input_tokens || 0;
-      incOutput += msg.usage_metadata.output_tokens || 0;
+    if ((msg as any).usage_metadata) {
+      const um: any = (msg as any).usage_metadata; // only to avoid lint error
+      incInput += um?.input_tokens || 0;
+      incOutput += um?.output_tokens || 0;
     }
-    incCached += (anyMsg?.response_metadata?.usage?.prompt_tokens_details?.cached_tokens);
+    incCached += (anyMsg?.response_metadata?.usage?.prompt_tokens_details?.cached_tokens) || 0;
 
     seen.add(id);
   }

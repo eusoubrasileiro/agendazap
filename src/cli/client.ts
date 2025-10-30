@@ -55,9 +55,8 @@ const API_BASE_URL =
   `http://localhost:${process.env.BACKEND_PORT ?? "3000"}`;
 
 const defaults = {
-  owner_id: process.env.CLIENT_ID ?? "demo-owner",
-  agent_id: process.env.AGENT_ID ?? "calendar-01",
-  owner_id: process.env.DEFAULT_USER_ID ?? "demo-user",
+  owner_id: "demo-owner",
+  agent_id: "calendar-01",
 };
 
 const STATE_FILE = path.resolve(

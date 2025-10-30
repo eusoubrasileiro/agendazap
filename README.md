@@ -166,4 +166,21 @@ The `proximos_horarios_disponiveis` tool computes available start times given a 
 - Max advance: The search window is clipped to `booking.maxAdvanceDays`.
 - Suggestions cap: At most 3 suggestions are returned, ordered from earliest to latest.
 
-Example (free day, 09:00–18:00, lunch 12:00–13:00, 60 minutes): `09:00`, `10:00`, `11:00` (limited to 3). For 30 minutes: `09:00`, `09:30`, `10:00`.
+### Clear, agent-friendly messages
+
+To help the assistant decide and explain next steps, the tool adds short headers when relevant:
+
+- Hoje após o expediente: “Hoje o expediente já terminou.” e mostra sugestões para o próximo dia útil.
+- Antes de abrir: “Ainda não abrimos (funcionamento HH:mm–HH:mm).”
+- Dia fora de funcionamento: “Esse dia (cccc) não faz parte dos dias de funcionamento (Dias: seg, ter, …).”
+- Janela acima do limite: “Período ajustado ao limite de antecedência (X dias).”
+- Sem horários: “Sem horários disponíveis no período.” (ou orientação quando todos os dias do intervalo são fora de funcionamento).
+
+Quando as sugestões estão em um dia diferente do solicitado (por exemplo, pedido feito depois do expediente ou em um sábado), a lista inclui a data e o cabeçalho indica explicitamente “Sugestões para dd/MM:”.
+
+### Rolling rules
+
+- Pedidos para um dia sem expediente (ex.: sábado) rolam para o próximo dia útil permitido.
+- Pedidos para “hoje” após o horário de fechamento rolam para o próximo dia útil.
+- Em consultas multi-dia, o intervalo é iterado dia-a-dia respeitando os dias permitidos até atingir o limite de sugestões.
+
