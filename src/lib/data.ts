@@ -85,6 +85,9 @@ export const defaultBusinessHours = (): BusinessHours => ({
   // launchBreak: { start: "12:00", end: "13:00" },
 });
 
+export const defaultBookingRules = (): Business["booking"] =>
+  BusinessSchema.shape.booking.parse({});
+
 
 // MVP-safe presets (used by CLI to create sample agents)
 export const businessTypePresets = {

@@ -96,21 +96,47 @@ export const createGoogleCalendarTools = () => {
 
       // Show date when multi-day OR when results are for a different day than requested
       const showDate = Boolean(input.dayEnd) || resultsOnDifferentDay;
+      const slots = results.map((d) => DateTime.fromJSDate(d).setZone(ZONE));
       if (resultsOnDifferentDay) {
-        const firstDay = DateTime.fromJSDate(results[0]).setLocale('pt-BR').toFormat('dd/LL');
+        const firstDay = slots[0].setLocale('pt-BR').toFormat('dd/LL');
         header.push(`Sugestões para ${firstDay}:`); // make explicit that we are suggesting another day
       }
 
       const limit = SUGGESTION_LIMIT; // configurable cap via env: SUGGESTION_LIMIT
-      const list = `Próximos horários disponíveis (até ${limit}):\n` +
-        results
-          .map((d) => showDate
-            ? `${d.toLocaleDateString('pt-BR')} ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
-            : `timeStart: ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
-          )
-          .join("\n");
+      const formattedSlots = slots.map((slot) =>
+        showDate
+          ? slot.setLocale('pt-BR').toFormat('dd/LL HH:mm')
+          : slot.setLocale('pt-BR').toFormat('HH:mm')
+      );
 
-      return [...header, list].filter(Boolean).join('\n');
+      const firstSlot = slots[0];
+      const lastSlot = slots[slots.length - 1].plus({ minutes: durationMinutes });
+      const hasStep = slots.length > 1
+        ? slots[1].diff(slots[0], 'minutes').minutes
+        : null;
+      const isContiguous = hasStep !== null && slots.every((slot, idx) => {
+        if (idx === 0) return true;
+        const diff = slot.diff(slots[idx - 1], 'minutes').minutes;
+        return Math.round(diff) === Math.round(hasStep);
+      });
+      const totalSpan = lastSlot.diff(firstSlot, 'minutes').minutes;
+
+      const dayLabel = (!showDate && todaySame)
+        ? 'hoje'
+        : firstSlot.setLocale('pt-BR').toFormat('dd/LL');
+
+      const localizedFirst = firstSlot.setLocale('pt-BR');
+      const localizedLast = lastSlot.setLocale('pt-BR');
+
+      const headerLine = `Próximos horários disponíveis em ${dayLabel} (até ${limit} mostrados):`;
+      const intervalMinutes = hasStep ?? durationMinutes;
+      const summaryLine = (isContiguous && totalSpan >= 240)
+        ? `Faixa livre das ${localizedFirst.toFormat('HH:mm')} às ${localizedLast.toFormat('HH:mm')} (intervalos de ${Math.round(intervalMinutes)} min).`
+        : null;
+
+      const slotLines = formattedSlots.map((value) => `- ${value}`);
+
+      return [...header, headerLine, summaryLine, ...slotLines].filter(Boolean).join('\n');
     },
     {
       name: "proximos_horarios_disponiveis",

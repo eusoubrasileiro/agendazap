@@ -104,9 +104,10 @@ async function callAvailability(
     dayStart: DateTime.fromISO(dayStart, { zone: ZONE }),
     durationMinutes,
   });
+  const dayLabel = DateTime.fromISO(dayStart, { zone: ZONE }).toFormat('dd/LL');
   const formatted = [
-    'Próximos horários disponíveis:',
-    ...formatTimes(results).map(t => `timeStart: ${t}`),
+    `Próximos horários disponíveis em ${dayLabel}:`,
+    ...formatTimes(results).map(t => `- ${t}`),
   ].join('\n');
   return { formatted, times: formatTimes(results), results };
 }
@@ -171,7 +172,7 @@ test('availability: 60-minute service on free day returns first 3 aligned slots 
   assert.deepEqual(times, ['09:00', '10:00', '11:00']);
   assertSortedUnique(times);
   assertGridAlignment(times, 60);
-  assert(formatted.startsWith('Próximos horários disponíveis'));
+  assert(formatted.startsWith('Próximos horários disponíveis em'));
 });
 
 // Free day, 30 minutes:
@@ -252,6 +253,11 @@ function nextSaturday(daysFromNow = 1): string {
   return dt.toFormat('yyyy-LL-dd');
 }
 
+function nextSpecificWeekday(targetWeekday: number, daysFromNow = 1): string {
+  let dt = DateTime.now().plus({ days: daysFromNow });
+  while (dt.weekday !== targetWeekday) dt = dt.plus({ days: 1 });
+  return dt.toFormat('yyyy-LL-dd');
+}
 test('availability: single-day on weekend rolls to next allowed weekday (Mon–Fri)', async () => {
   const day = nextSaturday();
   const { times } = await callAvailability(60, day);
@@ -279,5 +285,42 @@ test('availability: multi-day range skips weekend and returns Monday slots', asy
   const sat = nextSaturday();
   const mon = DateTime.fromISO(sat, { zone: ZONE }).plus({ days: 2 }).toFormat('yyyy-LL-dd');
   const times = await callAvailabilityRange(60, sat, mon);
+  assert.deepEqual(times, ['09:00', '10:00', '11:00']);
+});
+
+
+test('availability window: morning busy yields afternoon slots starting 14:00', async () => {
+  const day = nextAllowedWeekday();
+  const busy: Busy[] = [
+    { start: isoAt(day, 9, 0), end: isoAt(day, 14, 0) },
+  ];
+  const { times } = await callAvailability(30, day, busy);
+  assert.deepEqual(times, ['14:00', '14:30', '15:00']);
+  for (const t of times) {
+    const [h] = t.split(':').map(Number);
+    assert(h >= 14);
+  }
+});
+
+test('availability window: morning blocked returns 13:00, 13:30, 14:00', async () => {
+  const day = nextAllowedWeekday();
+  const busy: Busy[] = [
+    { start: isoAt(day, 9, 0), end: isoAt(day, 13, 0) },
+  ];
+  const { times } = await callAvailability(30, day, busy);
+  assert.deepEqual(times, ['13:00', '13:30', '14:00']);
+  for (const t of times) {
+    const [h] = t.split(':').map(Number);
+    assert(h >= 13 && (h < 15));
+  }
+});
+
+test('availability range: fully booked day advances to next allowed day', async () => {
+  const tuesday = nextSpecificWeekday(2); // Tuesday (1=Mon, 2=Tue, ...)
+  const wednesday = DateTime.fromISO(tuesday, { zone: ZONE }).plus({ days: 1 }).toFormat('yyyy-LL-dd');
+  const busy: Busy[] = [
+    { start: isoAt(tuesday, 9, 0), end: isoAt(tuesday, 18, 0) },
+  ];
+  const times = await callAvailabilityRange(60, tuesday, wednesday, busy);
   assert.deepEqual(times, ['09:00', '10:00', '11:00']);
 });

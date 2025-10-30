@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import prompts, { type PromptObject } from "prompts";
 import type { Business, Service } from "../lib/types";
-import { businessTypePresets, defaultBusinessHours, defaultBusinessType, defaultServiceDuration } from "../lib/data";
+import { businessTypePresets, defaultBookingRules, defaultBusinessHours, defaultBusinessType, defaultServiceDuration } from "../lib/data";
 
 interface RegisterPayload {
   owner_id: string;
@@ -294,6 +294,7 @@ const registerAgent = async () => {
     name: nameAnswer.business_name,
     businessType,
     businessHours: defaultBusinessHours(),
+    booking: defaultBookingRules(),
     services,
     integrations: { googleCalendar: { connected: false } },
   };
