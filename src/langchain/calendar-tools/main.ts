@@ -141,7 +141,7 @@ export const createGoogleCalendarTools = () => {
     {
       name: "proximos_horarios_disponiveis",
       description:
-      `Retorna até ${LIMIT_TOOL_RESULTS} próximos horários disponíveis desde startDay até endDay (buffer aplicado somente em volta de eventos, não nos limites do expediente/intervalo).`,
+      `Retorna próximos horários disponíveis`,
     schema: nextAvailableSlot,
     }
   );
@@ -176,7 +176,7 @@ export const createGoogleCalendarTools = () => {
     },
     {
       name: "busca_agendamentos_id",
-      description: "Lista serviços agendados com IDs desde timeStart até timeEnd (mascara descrições de eventos de outros clientes como 'informação-privada').",
+      description: "Lista serviços agendados com IDs.",
       schema: scheduleEventSchema,
     }
   );
@@ -273,7 +273,7 @@ export const createGoogleCalendarTools = () => {
     {
       name: "cria_agendamento",
       description:
-        "Cria um novo agendamento com clientName, service e startTime (a duração é calculada pelo serviço).",
+        "Cria um novo agendamento.",
       schema: createEventSchema,
     }
   );
@@ -366,7 +366,7 @@ export const createGoogleCalendarTools = () => {
     {
       name: "reagendar",
       description:
-        "Reagenda um serviço existente pelo seu ID (obtenha via busca_agendamentos_id) usando service + novo startTime (a duração é calculada pelo serviço).",
+        "Reagenda um serviço existente pelo seu ID (obtenha via busca_agendamentos_id)",
       schema: rescheduleEventSchema,
     }
   );
