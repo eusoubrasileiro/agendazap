@@ -6,6 +6,41 @@ import { computeNextAvailableSlots } from "./availability";
 import { resolveServiceByName } from "./services";
 export { registerAgentConfigResolver } from "./utils";
 
+export const summarizeDaySlots = (
+  daySlots: DateTime[],
+  durationMinutes: number,
+  businessStartHour: number,
+  businessEndHour: number,
+  limit: number,
+): string => {
+  if (daySlots.length === 0) return '';
+  const sorted = [...daySlots].sort((a, b) => a.toMillis() - b.toMillis());
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1].plus({ minutes: durationMinutes });
+  const step = sorted.length > 1
+    ? Math.round(sorted[1].diff(sorted[0], 'minutes').minutes)
+    : durationMinutes;
+  const contiguous = sorted.every((slot, idx) => {
+    if (idx === 0) return true;
+    const diff = Math.round(slot.diff(sorted[idx - 1], 'minutes').minutes);
+    return diff === step;
+  });
+  const businessMinutes = (businessEndHour - businessStartHour) * 60;
+  const expectedCount = Math.floor(businessMinutes / step);
+  const startsAtOpen = first.hour === businessStartHour && first.minute === 0;
+  const endsAtClose = last.hour === businessEndHour && last.minute === 0;
+  const meetsLimit = sorted.length >= Math.min(expectedCount, limit);
+  const looksFullDay = contiguous && startsAtOpen && endsAtClose && meetsLimit;
+
+  if (looksFullDay) {
+    return 'dia livre';
+  }
+
+  const formatted = sorted.map(dt => dt.setLocale('pt-BR').toFormat('HH:mm'));
+  const preview = formatted.slice(0, 3).join(', ');
+  return formatted.length > 3 ? `${preview}...` : preview;
+};
+
 export const createGoogleCalendarTools = () => {
 
   // --- Tool: Check Availability ----
@@ -128,15 +163,41 @@ export const createGoogleCalendarTools = () => {
       const localizedFirst = firstSlot.setLocale('pt-BR');
       const localizedLast = lastSlot.setLocale('pt-BR');
 
-      const headerLine = `Próximos horários disponíveis em ${dayLabel} (até ${limit} mostrados):`;
       const intervalMinutes = hasStep ?? durationMinutes;
+
+      const grouped: Record<string, DateTime[]> = slots.reduce((acc, slot) => {
+        const key = slot.toISODate();
+        if (!acc[key]) acc[key] = [];
+        acc[key].push(slot);
+        return acc;
+      }, {} as Record<string, DateTime[]>);
+      const groupedKeys = Object.keys(grouped).sort();
+
+      const headerLineSingle = `Próximos horários disponíveis em ${dayLabel} (até ${limit} mostrados):`;
       const summaryLine = (isContiguous && totalSpan >= 240)
         ? `Faixa livre das ${localizedFirst.toFormat('HH:mm')} às ${localizedLast.toFormat('HH:mm')} (intervalos de ${Math.round(intervalMinutes)} min).`
         : null;
 
-      const slotLines = formattedSlots.map((value) => `- ${value}`);
+      if (groupedKeys.length === 1) {
+        const sole = grouped[groupedKeys[0]].map(slot => slot.setLocale('pt-BR').toFormat('HH:mm'));
+        const slotLines = sole.map((value) => `- ${value}`);
+        return [...header, headerLineSingle, summaryLine, ...slotLines].filter(Boolean).join('\n');
+      }
 
-      return [...header, headerLine, summaryLine, ...slotLines].filter(Boolean).join('\n');
+      const headerLineRange = `Próximos horários disponíveis no período (até ${limit} mostrados):`;
+      const dayLines = groupedKeys.map((key) => {
+        const label = DateTime.fromISO(key, { zone: ZONE }).setLocale('pt-BR').toFormat('dd/LL');
+        const descriptor = summarizeDaySlots(
+          grouped[key],
+          durationMinutes,
+          ctx.startOfBusinessHours,
+          ctx.endOfBusinessHours,
+          limit,
+        );
+        return `- ${label} ${descriptor}`;
+      });
+
+      return [...header, headerLineRange, ...dayLines].filter(Boolean).join('\n');
     },
     {
       name: "proximos_horarios_disponiveis",
@@ -155,13 +216,12 @@ export const createGoogleCalendarTools = () => {
       // Compute time range in the business timezone
       const startDT = input.timeStart;
       const endDT = input.timeEnd;
-      const limit = LIMIT_TOOL_RESULTS;
       const response = await calendar.events.list(
         {
           calendarId,
           singleEvents: true,
           orderBy: "startTime",
-          maxResults: limit,
+          maxResults: 10,
           timeMin: startDT.toUTC().toISO(),
           timeMax: endDT.toUTC().toISO(),
         }
@@ -170,13 +230,12 @@ export const createGoogleCalendarTools = () => {
       if (events.length === 0)
         return "Nenhum evento encontrado.";
 
-      const limitedEvents = events.slice(0, limit);
-      const summary = limitedEvents.map(ev => formatEventForViewer(ev, ctx.customerId)).join("\n");
-      return `Encontrado ${limitedEvents.length} evento(s):\n${summary}`;
+      const summary = events.map(ev => formatEventForViewer(ev, ctx.customerId)).join("\n");
+      return `Encontrado ${events.length} evento(s):\n${summary}`;
     },
     {
       name: "busca_agendamentos_id",
-      description: "Lista serviços agendados com IDs.",
+      description: "Lista serviços agendados com IDs desde timeStart até timeEnd (mascara descrições de eventos de outros clientes como 'informação-privada').",
       schema: scheduleEventSchema,
     }
   );
@@ -273,7 +332,7 @@ export const createGoogleCalendarTools = () => {
     {
       name: "cria_agendamento",
       description:
-        "Cria um novo agendamento.",
+        "Cria um novo agendamento com clientName, service e startTime (a duração é calculada pelo serviço).",
       schema: createEventSchema,
     }
   );
@@ -366,7 +425,7 @@ export const createGoogleCalendarTools = () => {
     {
       name: "reagendar",
       description:
-        "Reagenda um serviço existente pelo seu ID (obtenha via busca_agendamentos_id)",
+        "Reagenda um serviço existente pelo seu ID (obtenha via busca_agendamentos_id) usando service + novo startTime (a duração é calculada pelo serviço).",
       schema: rescheduleEventSchema,
     }
   );

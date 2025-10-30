@@ -10,10 +10,11 @@ import assert from 'node:assert/strict';
 import { DateTime, Settings } from 'luxon';
 
 import { computeNextAvailableSlots } from '../src/langchain/calendar-tools/availability';
-import { ZONE } from '../src/langchain/calendar-tools/utils';
+import { ZONE, LIMIT_TOOL_RESULTS } from '../src/langchain/calendar-tools/utils';
 import { defaultBusinessHours, createNormalizedBusiness, businessTypePresets } from '../src/lib/data';
 import { lcm } from '../src/langchain/calendar-tools/free-slots';
 import { normalizeAllowedWeekdays } from '../src/langchain/calendar-tools/weekdays';
+import { summarizeDaySlots } from '../src/langchain/calendar-tools/main';
 
 // Minimal fake Calendar client duck-typed to googleapis calendar_v3.Calendar
 // Pass a busyMap per calendarId to simulate freebusy results.
@@ -93,6 +94,23 @@ const mkCtx = (calendar: any) => {
 const formatTimes = (dates: Date[]): string[] =>
   dates.map(d => DateTime.fromJSDate(d).setZone(ZONE).toFormat('HH:mm'));
 
+const fullHourSlots = ['09:00','10:00','11:00','13:00','14:00','15:00','16:00','17:00'];
+const fullHalfHourSlots = [
+  '09:00','09:30','10:00','10:30','11:00','11:30',
+  '13:00','13:30','14:00','14:30','15:00','15:30',
+  '16:00','16:30','17:00','17:30'
+];
+
+const expectSlots = (times: string[], expected: string[]) => {
+  const truncated = expected.slice(0, LIMIT_TOOL_RESULTS);
+  assert.deepEqual(times, truncated);
+  assert(times.length <= LIMIT_TOOL_RESULTS, 'returned slots must respect LIMIT_TOOL_RESULTS');
+};
+
+const assertStartsWith = (times: string[], prefix: string[]) => {
+  assert.deepEqual(times.slice(0, prefix.length), prefix);
+};
+
 async function callAvailability(
   durationMinutes: number,
   dayStart = nextAllowedWeekday(),
@@ -169,7 +187,8 @@ const isoAt = (day: string, h: number, m = 0): string => {
 // Expect the first 3 aligned starts before lunch: 09:00, 10:00, 11:00
 test('availability: 60-minute service on free day returns first 3 aligned slots (event-only buffer)', async () => {
   const { formatted, times } = await callAvailability(60);
-  assert.deepEqual(times, ['09:00', '10:00', '11:00']);
+  expectSlots(times, fullHourSlots);
+  assertStartsWith(times, ['09:00', '10:00', '11:00']);
   assertSortedUnique(times);
   assertGridAlignment(times, 60);
   assert(formatted.startsWith('Próximos horários disponíveis em'));
@@ -179,7 +198,8 @@ test('availability: 60-minute service on free day returns first 3 aligned slots 
 // Expect the first 3 aligned starts starting at open: 09:00, 09:30, 10:00
 test('availability: 30-minute service on free day returns first 3 aligned slots', async () => {
   const { times } = await callAvailability(30);
-  assert.deepEqual(times, ['09:00', '09:30', '10:00']);
+  expectSlots(times, fullHalfHourSlots);
+  assertStartsWith(times, ['09:00', '09:30', '10:00']);
   assertSortedUnique(times);
   assertGridAlignment(times, 30);
 });
@@ -192,7 +212,9 @@ test('availability: 60-minute with a 10:00 event returns earliest valid starts (
     { start: isoAt(day, 10, 0), end: isoAt(day, 11, 0) },
   ];
   const { times } = await callAvailability(60, day, busy);
-  assert.deepEqual(times, ['09:00', '11:00', '13:00']);
+  const expected = fullHourSlots.filter(t => t !== '10:00');
+  expectSlots(times, expected);
+  assertStartsWith(times, ['09:00', '11:00', '13:00']);
   assertSortedUnique(times);
   assertGridAlignment(times, 60);
   assertWithinBusiness(times, 60);
@@ -235,7 +257,8 @@ test('availability: single-day after-hours today rolls to next allowed weekday',
     const { times, results } = await callAvailability(60, inputDay);
 
     // Should roll to next allowed weekday and still return the earliest three morning slots
-    assert.deepEqual(times, ['09:00', '10:00', '11:00']);
+    expectSlots(times, fullHourSlots);
+    assertStartsWith(times, ['09:00', '10:00', '11:00']);
 
   // Verify returned slots are not on the input day (results fall on another day)
   const inputDayDT = DateTime.fromISO(inputDay, { zone: ZONE }).startOf('day');
@@ -261,7 +284,8 @@ function nextSpecificWeekday(targetWeekday: number, daysFromNow = 1): string {
 test('availability: single-day on weekend rolls to next allowed weekday (Mon–Fri)', async () => {
   const day = nextSaturday();
   const { times } = await callAvailability(60, day);
-  assert.deepEqual(times, ['09:00', '10:00', '11:00']);
+  expectSlots(times, fullHourSlots);
+  assertStartsWith(times, ['09:00', '10:00', '11:00']);
 });
 
 async function callAvailabilityRange(
@@ -285,7 +309,8 @@ test('availability: multi-day range skips weekend and returns Monday slots', asy
   const sat = nextSaturday();
   const mon = DateTime.fromISO(sat, { zone: ZONE }).plus({ days: 2 }).toFormat('yyyy-LL-dd');
   const times = await callAvailabilityRange(60, sat, mon);
-  assert.deepEqual(times, ['09:00', '10:00', '11:00']);
+  expectSlots(times, fullHourSlots);
+  assertStartsWith(times, ['09:00', '10:00', '11:00']);
 });
 
 
@@ -295,7 +320,9 @@ test('availability window: morning busy yields afternoon slots starting 14:00', 
     { start: isoAt(day, 9, 0), end: isoAt(day, 14, 0) },
   ];
   const { times } = await callAvailability(30, day, busy);
-  assert.deepEqual(times, ['14:00', '14:30', '15:00']);
+  const expected = ['14:00','14:30','15:00','15:30','16:00','16:30','17:00','17:30'];
+  expectSlots(times, expected);
+  assertStartsWith(times, ['14:00', '14:30', '15:00']);
   for (const t of times) {
     const [h] = t.split(':').map(Number);
     assert(h >= 14);
@@ -308,10 +335,12 @@ test('availability window: morning blocked returns 13:00, 13:30, 14:00', async (
     { start: isoAt(day, 9, 0), end: isoAt(day, 13, 0) },
   ];
   const { times } = await callAvailability(30, day, busy);
-  assert.deepEqual(times, ['13:00', '13:30', '14:00']);
+  const expected = ['13:00','13:30','14:00','14:30','15:00','15:30','16:00','16:30','17:00','17:30'];
+  expectSlots(times, expected);
+  assertStartsWith(times, ['13:00', '13:30', '14:00']);
   for (const t of times) {
     const [h] = t.split(':').map(Number);
-    assert(h >= 13 && (h < 15));
+    assert(h >= 13);
   }
 });
 
@@ -322,5 +351,64 @@ test('availability range: fully booked day advances to next allowed day', async 
     { start: isoAt(tuesday, 9, 0), end: isoAt(tuesday, 18, 0) },
   ];
   const times = await callAvailabilityRange(60, tuesday, wednesday, busy);
-  assert.deepEqual(times, ['09:00', '10:00', '11:00']);
+  expectSlots(times, fullHourSlots);
+  assertStartsWith(times, ['09:00', '10:00', '11:00']);
+});
+
+test('summarizeDaySlots: contiguous coverage marks day as free', () => {
+  const base = DateTime.fromISO('2025-01-01T09:00:00', { zone: ZONE });
+  const slots = Array.from({ length: 9 }, (_, idx) => base.plus({ hours: idx }));
+  const descriptor = summarizeDaySlots(slots, 60, 9, 18, 10);
+  assert.equal(descriptor, 'dia livre');
+});
+
+test('summarizeDaySlots: partial availability returns preview with ellipsis', () => {
+  const base = DateTime.fromISO('2025-01-01T09:00:00', { zone: ZONE });
+  const slots = [
+    base,
+    base.plus({ hours: 1 }),
+    base.plus({ hours: 3 }),
+    base.plus({ hours: 5 }),
+  ];
+  const descriptor = summarizeDaySlots(slots, 60, 9, 18, 10);
+  assert.equal(descriptor, '09:00, 10:00, 12:00...');
+});
+
+test('multi-day formatting groups slots per day with summaries', async () => {
+  const monday = nextSpecificWeekday(1);
+  const tuesday = DateTime.fromISO(monday, { zone: ZONE }).plus({ days: 1 }).toFormat('yyyy-LL-dd');
+  const busy: Busy[] = [
+    { start: isoAt(monday, 9, 30), end: isoAt(monday, 18, 0) },
+  ];
+  const calendar = makeFakeCalendar({ [calendarId]: busy });
+  const ctx = mkCtx(calendar);
+  const results = await computeNextAvailableSlots(ctx, {
+    dayStart: DateTime.fromISO(monday, { zone: ZONE }),
+    dayEnd: DateTime.fromISO(tuesday, { zone: ZONE }),
+    durationMinutes: 30,
+  });
+
+  const slots = results.map((d) => DateTime.fromJSDate(d).setZone(ZONE));
+  const grouped: Record<string, DateTime[]> = slots.reduce((acc, slot) => {
+    const key = slot.toISODate();
+    (acc[key] ??= []).push(slot);
+    return acc;
+  }, {} as Record<string, DateTime[]>);
+  const keys = Object.keys(grouped).sort();
+
+  assert.equal(keys.length >= 2, true, 'should cover at least two days');
+
+  const headerLine = `Próximos horários disponíveis no período (até ${LIMIT_TOOL_RESULTS} mostrados):`;
+  const lines = keys.map((key) => {
+    const label = DateTime.fromISO(key, { zone: ZONE }).setLocale('pt-BR').toFormat('dd/LL');
+    const descriptor = summarizeDaySlots(grouped[key], 30, ctx.startOfBusinessHours, ctx.endOfBusinessHours, LIMIT_TOOL_RESULTS);
+    return `- ${label} ${descriptor}`;
+  });
+
+  const output = [headerLine, ...lines].join('\n');
+  assert(output.startsWith('Próximos horários disponíveis no período'));
+  const mondayLabel = DateTime.fromISO(monday, { zone: ZONE }).setLocale('pt-BR').toFormat('dd/LL');
+  const tuesdayLabel = DateTime.fromISO(tuesday, { zone: ZONE }).setLocale('pt-BR').toFormat('dd/LL');
+  assert(lines.some(line => line === `- ${mondayLabel} 09:00`));
+  assert(lines.some(line => line.includes(`${tuesdayLabel} 09:00`)));
 });

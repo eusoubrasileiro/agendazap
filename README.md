@@ -187,7 +187,7 @@ Quando as sugestões estão em um dia diferente do solicitado (por exemplo, pedi
 ### Configuration knobs
 
 - `BUSINESS_TIMEZONE` (default: `America/Sao_Paulo`) controla o fuso utilizado pelo motor.
-- `LIMIT_TOOL_RESULTS` (default: `35`) define o limite máximo de itens retornados por ferramentas (ex.: horários disponíveis e listagem de agendamentos), evitando consumo excessivo de tokens. Ao mesmo tempo, deve fornecer opções suficientes para o agente escolher qualquer horário do dia. Evitando assim que o agente imagine que não há horários disponíveis quando existem.
+- `LIMIT_TOOL_RESULTS` (default: `25`) define o limite máximo de itens retornados por ferramentas (ex.: horários disponíveis e listagem de agendamentos), evitando consumo excessivo de tokens enquanto mantém cobertura suficiente do dia para serviços curtos.
 
 ### Service-driven durations
 
