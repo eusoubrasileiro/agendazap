@@ -9,12 +9,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DateTime, Settings } from 'luxon';
 
-import { computeNextAvailableSlots } from '../src/langchain/calendar-tools/availability';
+import { computeNextAvailableSlots } from '../src/langchain/calendar-tools/availability/core';
 import { ZONE, LIMIT_TOOL_RESULTS } from '../src/langchain/calendar-tools/utils';
+import { summarizeDaySlots } from '../src/langchain/calendar-tools/availability/presentation';
 import { defaultBusinessHours, createNormalizedBusiness, businessTypePresets } from '../src/lib/data';
-import { lcm } from '../src/langchain/calendar-tools/free-slots';
-import { normalizeAllowedWeekdays } from '../src/langchain/calendar-tools/weekdays';
-import { summarizeDaySlots } from '../src/langchain/calendar-tools/main';
+import { lcm } from '../src/langchain/calendar-tools/availability/free-slots';
+import { normalizeAllowedWeekdays } from '../src/lib/weekdays';
 
 // Minimal fake Calendar client duck-typed to googleapis calendar_v3.Calendar
 // Pass a busyMap per calendarId to simulate freebusy results.

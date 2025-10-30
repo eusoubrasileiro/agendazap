@@ -4,7 +4,7 @@ import { type calendar_v3 } from "googleapis";
 import { getGoogleCalendarClient } from "@routes/google-oauth";
 import { logger } from "logger";
 import type { Service } from "../../lib/types";
-import { normalizeAllowedWeekdays } from "./weekdays";
+import { normalizeAllowedWeekdays } from "../../lib/weekdays";
 
 // Single source of truth for local business timezone (configurable for deployments)
 export const ZONE = process.env.BUSINESS_TIMEZONE ?? "America/Sao_Paulo";

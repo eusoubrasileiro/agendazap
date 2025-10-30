@@ -1,7 +1,7 @@
 import { DateTime } from "luxon";
 import { Interval, invertToFree, mergeBusy, toDate, subtractIntervals, lcm, alignForward } from "./free-slots";
-import { ZONE, LIMIT_TOOL_RESULTS } from "./utils";
-import { isAllowedWeekday } from "./weekdays";
+import { isAllowedWeekday } from "../../../lib/weekdays";
+import { ZONE, LIMIT_TOOL_RESULTS } from "../utils";
 import type { BookingConfig } from "../../lib/types";
 import type { calendar_v3 } from "googleapis";
 
